@@ -7,6 +7,8 @@ description: The working protocol for every change to TrussLab (milestones, bug 
 
 TrussLab grows in small steps that the maintainer reviews one at a time. A step is only useful if its report is accurate: the maintainer decides what to approve from what you say passed, what you could not check, and what you noticed along the way. Work so that every claim in the report can be traced to something you ran or read.
 
+For a long multi-phase task, the maintainer may start `/trusslab-autonomous-task`. That skill runs the approved phases as a bounded loop (at most 8 iterations, persistent state in `.claude/work/`) on top of this workflow; every rule here still applies, including no commit without approval.
+
 ## 1. Pin down the scope
 
 Do the step that was requested and nothing else. When you notice another problem, write it down under "Found, not fixed" in the report instead of fixing it. Unrequested changes make the diff harder to review and put unrelated risks into one commit. Earlier examples were the D-shortcut legend bug and the D/G autosave bug: both were found during milestone 1 and fixed later as their own commit.
@@ -19,7 +21,7 @@ Read the code the step touches, and its callers, rather than trusting a summary,
 
 ## 3. Plan
 
-Before editing, give a short plan: the goal, the files you will change, the approach, the regression risks you found while inspecting, how you will verify the result, and what you will not be able to verify. If the user has already approved a plan, restate only what changed.
+Before editing, give a short plan: the goal, the files you will change, the approach, the regression risks you found while inspecting, the acceptance criteria (each one objectively checkable: a command and its expected result, a named test, a property at a file and line), how you will verify the result, and what you will not be able to verify. If the user has already approved a plan, restate only what changed.
 
 ## 4. Implement
 
@@ -37,6 +39,8 @@ Use `trusslab-testing`. Run `.claude/skills/trusslab-testing/scripts/check.sh` f
 
 Run `git status`, `git diff --stat`, the complete `git diff`, and `git diff --check`. Confirm that only the intended files changed and that nothing outside the plan was edited. New files do not appear in `git diff` until they are staged: read them in full as well.
 
+Then, for a milestone or other substantial change (anything that changes what TrussLab calculates, stores, imports or exports, page behaviour, storage, or test infrastructure), get an independent review with `trusslab-review`: the read-only agents `trusslab-engineering-reviewer` and `trusslab-regression-auditor` inspect a bundle of the diff and the fresh test output. Verify every finding yourself, fix the confirmed ones, and re-run the affected tests. Do not report the step as done while a confirmed Critical or High finding is unresolved. Skip the review for minor edits and documentation-only changes, and say so in the report.
+
 ## 7. Update the documentation
 
 - `README.md` for anything a user sees or runs.
@@ -53,6 +57,7 @@ Files changed: each file with +/- line counts, new files marked.
 What was done: the approach and the decisions that need review, with reasons.
 Test results: a table of check and result. Say where each ran (jsc, Node, stand-in page, or the user's browser).
 Not verified: anything that needs a browser, a person, or a decision.
+Independent review: the bundle, which agents ran, and each finding with its severity and disposition (or "not run: minor change").
 Found, not fixed: problems noticed outside the scope.
 What I need from you: approval, a browser run, or a decision.
 ```

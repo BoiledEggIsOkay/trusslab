@@ -8,3 +8,6 @@ node_modules/
 
 # Personal Claude Code settings
 .claude/settings.local.json
+
+# Autonomous-run state and review bundles (local working files, never committed)
+.claude/work/

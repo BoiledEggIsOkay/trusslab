@@ -6,6 +6,8 @@ TrussLab is a browser app for linear-elastic analysis of 2D pin-jointed trusses 
 
 Load the matching project skill before you start (the skill list describes each one); they hold the detail this file only summarises. `frontend-design` is Anthropic's general design skill, vendored unmodified under Apache 2.0 (source, commit and hashes in its `UPSTREAM.md`): read it through `trusslab-ui-design`, which takes precedence for TrussLab, and never edit the vendored files. The education and design logic (milestones 7–11) is covered by `trusslab-architecture` (files, globals, the result-hiding and view-only rules) and `trusslab-engineering-rules` (what they may compute and show).
 
+Independent review and bounded autonomy: `trusslab-review` runs the two read-only review agents in `.claude/agents/` (`trusslab-engineering-reviewer`, `trusslab-regression-auditor`) on a bundle of the diff and fresh test output; `trusslab-milestone-workflow` §6 says when. `trusslab-autonomous-task` is started only by the maintainer (`/trusslab-autonomous-task <task>`): plan, approval, then at most 8 iterations with evaluations, reviews and a completion gate, state in `.claude/work/` (gitignored). After a compaction, if `.claude/work/` holds an unfinished run, read its status before doing anything else. `python3 -I .claude/hooks/selftest_workflow.py` tests the workflow scripts.
+
 ## Hard constraints
 
 The app must keep working when someone double-clicks `index.html` (a `file://` page) with nothing installed. That rules out a build step, npm or any package manager, frontend frameworks, ES modules (`import`/`export`), `fetch()` of application data, JSON files loaded at runtime, servers and backends, external APIs, and remotely hosted fonts, scripts or stylesheets. Use classic `<script>` files in a fixed order that share explicitly named globals, and keep data in JavaScript registries. A feature that genuinely needs a network or a backend is documented as an optional extension, never made a dependency. A local HTTP server may be used as a testing workaround (see `docs/development/local-testing.md`), but the app must never require one.
@@ -59,11 +61,12 @@ Done:
 - `1e4820c` Rev 6, milestone 4: material density and the generated self-weight case.
 - `16d3fc9` Rev 7, milestone 4 decisions (maintainer, final): version 2 with optional fields and a documented downgrade limitation; missing densities never filled in from a preset; a self-weight case lacking a density always marked incomplete; Douglas fir 540 kg/m³ labelled approximate.
 - `4ff2eb9` Rev 8, milestone 5: load combinations, each solved directly, with the worst governing value over their own results.
-- Milestones 6–11, implemented in one delegated assignment and **not yet committed** (review pending; log in `docs/development/progress.md`): 6 the Midnight Engineering Lab redesign (Learn / Analyze / Design, Guided / Technical, phone view-only, IBM Plex bundled); 7 prediction and worked calculations; 8 free-body diagrams and the method of joints; 9 the Solver Explorer; 10 design checks over every state, fully stressed sizing and the reference-chord deflection (optional version 2 field `design`); 11 six lessons with challenges and stored progress.
+- `b2bd934` Rev 9: `CLAUDE.md` trimmed.
+- `3791c09` Rev 10, milestones 6–11, implemented in one delegated assignment (log in `docs/development/progress.md`): 6 the Midnight Engineering Lab redesign (Learn / Analyze / Design, Guided / Technical, phone view-only, IBM Plex bundled); 7 prediction and worked calculations; 8 free-body diagrams and the method of joints; 9 the Solver Explorer; 10 design checks over every state, fully stressed sizing and the reference-chord deflection (optional version 2 field `design`); 11 six lessons with challenges and stored progress.
 
 The rules and decisions behind each milestone are in `README.md` and in `trusslab-engineering-rules` with its references.
 
-Next: the maintainer's review of milestones 6–11 and their commit. No further milestone is scheduled.
+Next: no further milestone is scheduled.
 
 Not planned for now: an AI tutor, beam or frame elements, 3D, dynamics, brute-force optimisation, automated grading of written reasoning, gamification.
 
@@ -71,7 +74,7 @@ Update this section whenever a milestone is committed.
 
 ## Working agreement
 
-- One step at a time. After each step, report the files changed, the test results and what is still unverified, then wait for review.
+- One step at a time. After each step, report the files changed, the test results and what is still unverified, then wait for review. The one exception is a task the maintainer starts with `/trusslab-autonomous-task`: after they approve its plan, the approved phases run without a pause between them, and it still stops for decisions, blockers, repeated failure, its iteration cap and the final report.
 - Commits go directly to `main`. The maintainer often commits and pushes reviewed work themselves, so check `git log` before committing. Never amend, rebase or force-push commits that are already on `origin`.
 - Never claim browser testing that did not happen.
 - Machine-specific setup (opening the app from protected macOS folders, browser permissions, the optional local server) is in `docs/development/local-testing.md`.

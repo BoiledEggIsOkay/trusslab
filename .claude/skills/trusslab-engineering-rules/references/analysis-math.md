@@ -62,7 +62,7 @@ So the partition reads K_ff u_f = λF_f − K_fs(λu_s), and the reactions R = K
 
 - **λ = 0** is the zero-action state: for a stable model every displacement, member force and reaction is exactly zero. Stability does not depend on the actions, so a mechanism stays unstable at any λ, λ = 0 included, and no numbers are shown for it.
 - **A settlement on an axis that is not fixed** has no effect in the solver. It is kept in the model, and `validateModel` warns about it rather than dropping it silently; the same for a settlement on a node that no member connects.
-- **Tests.** `test/model.test.js` ("Load factor λ scales nodal loads and settlements alike") checks λ = 0.5, 2.5 and 0 against λ·(the λ = 1 result) and the mechanism at λ = 0. The nine examples are checked at λ = 1 against `test/fixtures/examples-baseline.js`, which is unchanged from milestone 2: at λ = 1 the old and new rules give identical solver input.
+- **Tests.** `test/model.test.js` ("Load multiplier λ scales nodal loads and settlements alike") checks λ = 0.5, 2.5 and 0 against λ·(the λ = 1 result) and the mechanism at λ = 0. The nine examples are checked at λ = 1 against `test/fixtures/examples-baseline.js`, which is unchanged from milestone 2: at λ = 1 the old and new rules give identical solver input.
 - **Version 1 models.** Before milestone 3, λ scaled loads but not settlements. A version 1 model with a settlement therefore gives different results at λ ≠ 1; the page tells the user once (see `model-format.md` §5).
 
 ## 5. Solving load combinations (milestone 5, done)

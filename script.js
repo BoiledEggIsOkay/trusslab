@@ -927,7 +927,7 @@
       const sw = selfWeightSummary(state.model);
       if (!sw.complete) lines.push(`<b>Self-weight incomplete:</b> ${plural(sw.missing.length, 'member')} without density`);
     }
-    if (state.s.loadFactor !== 1) lines.push(`<b>Load factor λ = ${fmt(state.s.loadFactor, 4)}</b>`);
+    if (state.s.loadFactor !== 1) lines.push(`<b>Load multiplier λ = ${fmt(state.s.loadFactor, 4)}</b>`);
     if (r && r.ok && !resultsHidden()) lines.push(`δ<sub>max</sub> ${fD(r.summary.maxDisp.value)} ${state.s.dispUnit}, SF<sub>min</sub> ${fmt(r.summary.minSF.value, 3)}`);
     if (resultsHidden()) lines.push(`<b>Results hidden</b> until ${state.learn.view === 'joints' ? 'every member force is found' : 'you check your predictions'}`);
     const html = lines.join('<br>');
@@ -2665,7 +2665,7 @@
     const pre = $('#logText');
     if (resultsHidden()) { pre.textContent = 'Hidden during the Learn exercise.'; return; }
     if (!r) { pre.textContent = 'No analysis has been run yet.'; return; }
-    const lines = [`<span class="s">TrussLab solver ${esc(FEA.VERSION)}, ${new Date().toLocaleString()}, load factor λ = ${r.loadFactor}, wall time ${fmt(r.wall, 3)} ms</span>`, ''];
+    const lines = [`<span class="s">TrussLab solver ${esc(FEA.VERSION)}, ${new Date().toLocaleString()}, load multiplier λ = ${r.loadFactor}, wall time ${fmt(r.wall, 3)} ms</span>`, ''];
     r.log.forEach((l, i) => lines.push(`<span class="s">[${String(i + 1).padStart(2, '0')}]</span> ${esc(l)}`));
     if (r.warnings.length) { lines.push(''); r.warnings.forEach((w) => lines.push(`<span class="w">WARNING  ${esc(w.msg)}</span>`)); }
     if (r.errors.length) { lines.push(''); r.errors.forEach((e) => lines.push(`<span class="e">ERROR    ${esc(e.msg)}</span>`)); }
@@ -2803,9 +2803,9 @@
     const cm = o.meta.combination, lcm = cm ? cm.selfWeight || null : o.meta.loadCase;
     if (cm) L.push(csvRow(['combination', cm.name, combinationText(state.model.activeCombination), 'solved directly as one action state']));
     else L.push(csvRow(['load case', lcm.name].concat(lcm.generated ? [`generated self-weight: ${lcm.selfWeight}, g = ${lcm.g} m/s^2`] : [])));
-    if (lcm && lcm.generated) L.push(csvRow([cm ? 'self-weight case before factors [N]' : 'self-weight before load factor [N]', lcm.totalBeforeLoadFactor_N,
+    if (lcm && lcm.generated) L.push(csvRow([cm ? 'self-weight case before factors [N]' : 'self-weight before load multiplier λ [N]', lcm.totalBeforeLoadFactor_N,
       lcm.complete ? 'complete: every member has a density' : `incomplete: no density for members ${lcm.membersWithoutDensity.map((k) => `M${k}`).join(' ')}`]));
-    L.push(csvRow(['load factor', r.loadFactor, 'scales nodal loads and prescribed settlements']));
+    L.push(csvRow(['load multiplier λ', r.loadFactor, 'scales nodal loads and prescribed settlements']));
     L.push(csvRow(['target SF', state.s.targetSF]));
     o.errors.forEach((e) => L.push(csvRow(['error', e])));
     o.warnings.forEach((w) => L.push(csvRow(['warning', w])));
@@ -2890,7 +2890,7 @@
       for (let a = 0; a < n; a++) L.push(csvRow([labels[a], ...Array.from(M.subarray(a * n, a * n + n))]));
       L.push('');
     };
-    L.push(csvRow(['# TrussLab system matrices', new Date().toISOString(), 'K in N/m; F, R in N; u in m', state.model.activeCombination ? `combination ${state.model.activeCombination.name} = ${combinationText(state.model.activeCombination)}` : `load case ${state.model.activeCase.name}`, `load factor ${r.loadFactor}`]));
+    L.push(csvRow(['# TrussLab system matrices', new Date().toISOString(), 'K in N/m; F, R in N; u in m', state.model.activeCombination ? `combination ${state.model.activeCombination.name} = ${combinationText(state.model.activeCombination)}` : `load case ${state.model.activeCase.name}`, `load multiplier λ ${r.loadFactor}`]));
     L.push('');
     block('GLOBAL STIFFNESS MATRIX K [N/m]', r.K, r.ndof, r.dofLabels);
     if (r.rotated.length) block("ROTATED GLOBAL MATRIX K' = L K L^T [N/m]", r.Kt, r.ndof, r.dofLabels);
@@ -3509,6 +3509,9 @@
     const rule = why.rule;
     if (rule && rule.type === 'two-members') return `At N${rule.node + 1} only two members meet, they are not in line, and no load or support acts there. Equilibrium in two directions is only possible if both carry nothing.`;
     if (rule && rule.type === 'collinear-pair') return `At N${rule.node + 1} three members meet and two of them (${rule.others.map((k) => `M${k + 1}`).join(' and ')}) are in line. Across their line only ${mNo} could push or pull, and nothing else acts there, so it carries nothing.`;
+    const z = why.zero;
+    if (z && z.type === 'symmetric-pair') return `${mNo} and its mirror image M${z.partner + 1} meet at N${z.node + 1}, on the line of symmetry. The truss is statically determinate, and its geometry, sections, loads and reactions are all mirror-symmetric, so mirror members carry equal forces. N${z.node + 1} carries no load and its other members are horizontal, so vertical equilibrium there needs the two equal forces to cancel: both are zero. Symmetry alone would not prove this (most mirror pairs carry equal, non-zero forces); it takes the symmetric loading and the equilibrium of that joint.`;
+    if (z && z.type === 'load-specific') return `N is zero within the solver's tolerance: the solver finds ${mNo} unloaded under these actions. Neither joint rule applies at its joints (each one carries a load or a support, or lacks the two- or three-member layout the rules need), and no exact symmetry argument does, so TrussLab names no general reason: the equilibrium of its joints under these actions makes it zero, and under other loads it may carry force. It still braces the truss.`;
     return `N is zero within the solver's tolerance: for these loads, the equilibrium of the joints leaves ${mNo} unloaded. It still braces the truss; another load could load it.`;
   }
   function predictHint(it) {
@@ -3731,9 +3734,10 @@
     if (!M.members.length || !r || !r.ok) return h + `<p class="note warn-note">${r && r.mechanism ? 'The structure is unstable, so its member forces are not determined.' : 'Open a stable, loaded truss first: for example the Pratt bridge or the cantilever from File.'}</p></div>`;
     const s = jointsState(), n = selectedNode(), i = n ? M.nodes.indexOf(n) : -1;
     h += `<p>Take one joint at a time. At each joint two equations hold, ΣF<sub>x</sub> = 0 and ΣF<sub>y</sub> = 0, so you can find at most <b>two</b> unknown member forces there. Assume every unknown is in <b>tension</b> (N > 0); a negative answer then means compression. The results stay hidden until every member is found.</p>`;
-    // reactions: from the equilibrium of the whole truss; given here
+    // reactions: given here, from the solver (R = K·u − F); staticDeterminacy says how statics alone would find them
     const sup = M.nodes.map((x, k) => [x, k, r.nodes[k]]).filter(([, , nr]) => nr && (nr.restrained[0] || nr.restrained[1]));
-    const reactHtml = `<details class="explain"><summary>The support reactions (given)</summary><p>First, the reactions follow from the equilibrium of the whole truss: ΣF<sub>x</sub> = 0, ΣF<sub>y</sub> = 0 and ΣM = 0 about any point. Here they are given, from the solver:</p>
+    const sd = EDU.staticDeterminacy(r);
+    const reactHtml = `<details class="explain"><summary>The support reactions (given)</summary><p>${mathHtml(sd.reason)}</p><p>Here the reactions are given, from the solver:</p>
       <table class="comp-table"><thead><tr><th>Support</th><th>R<sub>x</sub> [${fu}]</th><th>R<sub>y</sub> [${fu}]</th></tr></thead><tbody>${sup.map(([, k, nr]) => `<tr><td>N${k + 1}</td><td>${fnum(nr.rx)}</td><td>${fnum(nr.ry)}</td></tr>`).join('')}</tbody></table></details>`;
     h += `<div class="score"><span>${s.known.size} of ${M.members.length} member forces found</span></div>`;
     if (s.complete) {

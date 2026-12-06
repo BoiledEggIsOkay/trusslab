@@ -5,8 +5,10 @@
  * equations, variables, a worked example, an interactive model or activity, practice, an understanding
  * check, a summary and common misconceptions; most end with a challenge. Worked examples are functions
  * of the real model and the solver's result (never fabricated numbers): they return quantities in SI
- * units that the page formats. Challenges are judged on objective criteria from the model and the
- * solver (stability, strength, buckling, restraints, mass, deflection); written reasoning is never graded.
+ * units that the page formats. Challenges are judged on objective criteria from the model, the solver
+ * and the stored progress: stability, the number of restraints, members and nodes, member stress, the
+ * loads applied, and a completed prediction exercise. No challenge judges buckling, mass or deflection
+ * (corrected in Phase 1, E12). Written reasoning is never graded.
  *
  * Lesson progress is stored apart from the model, under its own key, with the storage object passed in.
  * It runs in browsers (global TrussLessons), Node.js and JavaScriptCore, after fea-core.js, model.js,
@@ -78,7 +80,8 @@
       explanation: [
         'A member in tension is stretched: it gets longer and pulls on the joints at its ends. A member in compression is squeezed: it gets shorter and pushes on its joints.',
         'TrussLab, like most engineering software, gives tension a positive axial force (N > 0) and compression a negative one (N < 0). On the canvas tension is blue with a plus sign and compression orange with a minus sign; a member carrying nothing is dashed.',
-        'Some members carry no force under a given load: zero-force members. At a joint with no load and no support where only two members meet at an angle, both must be zero: neither could be balanced by the other. Where three members meet and two are in line, the third must be zero. Zero-force members still matter: they brace the truss and carry force under other loads.',
+        'Some members carry no force under a given load: zero-force members. Two joint rules find many of them, in an ideal truss whose joint is in equilibrium. At a joint with no load and no support where only two members meet, not in line, both must be zero: neither could be balanced by the other. At a joint with no load and no support where three members meet and two are in line, the third must be zero. Neither rule applies at a joint that carries a load or a support reaction: that force can balance the members. Zero-force members still matter: they brace the truss and can carry force under other loads.',
+        'A member is not zero-force because it looks unimportant, is short, or has a mirror image. Symmetry alone proves nothing: in a symmetric truss under symmetric loads, mirror members carry equal forces, and most of those forces are not zero. In the Warren truss the two diagonals that meet at the unloaded top joint on the line of symmetry are zero for a reason that combines symmetry with equilibrium: the truss is statically determinate and its loads and reactions are symmetric, so the two diagonals carry equal forces; at that joint the other members are horizontal, so vertical equilibrium needs the two equal forces to cancel. Under an unsymmetric load they carry force.',
         'In a bridge truss under gravity loads, the top chord is usually squeezed and the bottom chord stretched, like the top and bottom of a bent ruler. The diagonals depend on which way they lean.',
       ],
       equations: [{ eq: 'N > 0: tension,  N < 0: compression,  N = 0: zero force', meaning: 'the sign convention of the axial force' }],
@@ -102,12 +105,13 @@
       check: [
         { q: 'The solver gives N = −45 kN for a member. What is it doing?', options: ['It is stretched (tension)', 'It is squeezed (compression)', 'It carries nothing'], answer: 1, why: 'A negative axial force is compression: the member shortens and pushes on its joints.' },
         { q: 'At an unloaded, unsupported joint, two members meet at 90°. What are their forces?', options: ['Equal and opposite', 'Both zero', 'Impossible to know'], answer: 1, why: 'Each member can only push or pull along its own line; at 90° neither can balance the other, so both are zero.' },
-        { q: 'Is a zero-force member useless?', options: ['Yes, it can be removed', 'No: it braces the truss and carries force under other loads'], answer: 1, why: 'Removing it can make the truss a mechanism, or overload it under another load case.' },
+        { q: 'Is a zero-force member useless?', options: ['Yes, it can be removed', 'No: it braces the truss and can carry force under other loads'], answer: 1, why: 'Removing it can make the truss a mechanism, or overload it under another load case.' },
       ],
       summary: 'Tension (N > 0) stretches a member and pulls on its joints; compression (N < 0) squeezes it and pushes. Zero-force members follow from joint equilibrium and still brace the truss.',
       misconceptions: [
         ['Force flows through the truss from member to member, one after another.', 'Equilibrium is simultaneous: every joint is balanced at once. There is no sequence, and in an indeterminate truss no single path.'],
         ['A zero-force member can always be removed.', 'It may brace a compression member against buckling, keep the truss stable, or carry load in another case.'],
+        ['Two members that are mirror images of each other, in a symmetric truss, carry no force.', 'Symmetric loads on a symmetric, statically determinate truss give mirror members equal forces, not zero forces. They are zero only where the equilibrium of a joint also requires it.'],
       ],
       challenge: { id: 'predict-all', text: 'In the prediction activity, get every member of the Pratt truss right (you may try again as often as you like).',
         criteria: [{ id: 'predicted', label: 'all Pratt members predicted correctly', test: (m, r, p) => !!(p && p.exercises && p.exercises['predict:pratt']) }] },
@@ -118,9 +122,9 @@
       prerequisites: ['Lesson 1: Understanding trusses.'],
       intro: 'A truss rests on supports. The supports stop it from moving, and to do so they push or pull on it: those forces are the reactions.',
       explanation: [
-        'In 2D a joint can move in two directions, x and y: two degrees of freedom. A pin fixes both. A roller fixes only the direction across its rolling surface, so it can only push across that surface. A custom support fixes x′ and/or y′ of a frame turned by an angle α.',
-        'A reaction appears in each fixed direction. It is exactly the force needed to keep that degree of freedom where it is. In the solver, R = K·u − F at the restrained degrees of freedom.',
-        'The whole truss is in equilibrium: ΣF_x = 0, ΣF_y = 0 and ΣM = 0 about any point. These three equations give the reactions of a determinate truss by hand, before any member force is known.',
+        'In 2D a joint can move in two directions, x and y: two degrees of freedom. A pin fixes both. An ideal (frictionless) roller fixes only the direction normal (perpendicular) to the surface it rolls on, and lets the joint move freely along that surface. On a horizontal surface it fixes vertical movement (roller u_y = 0); against a vertical wall it fixes horizontal movement (roller u_x = 0); an inclined roller fixes the movement normal to its incline. A custom support fixes x′ and/or y′ of a frame turned by an angle α.',
+        'A reaction appears in each fixed direction. It is exactly the force needed to keep that degree of freedom where it is, so a roller\'s reaction acts normal to its surface. In TrussLab every restraint works both ways: a reaction can push or pull. A real roller may lift off if it is pulled, so check the sign of each reaction. In the solver, R = K·u − F at the restrained degrees of freedom.',
+        'The whole truss is in equilibrium: ΣF_x = 0, ΣF_y = 0 and ΣM = 0 about any point. With exactly three independent restraints (a pin and a roller), these three equations give the three reactions by hand, before any member force is known. With more restraints they are not enough on their own. This A-frame has two pins (four restraints) and is still statically determinate: its reactions follow from statics with the equations of the joints as well. A truss with more unknowns than equilibrium equations (m + r − 2j > 0) is statically indeterminate: at least one force depends on how the members deform (compatibility), and TrussLab takes it from the stiffness solution.',
         'Three well-placed restraints are enough to hold a 2D truss: a pin and a roller is the classic choice. Fewer, or three that all point through one point or are all parallel, leave it free to move.',
       ],
       equations: [{ eq: 'ΣF_x = 0,  ΣF_y = 0,  ΣM = 0', meaning: 'equilibrium of the whole truss: the reactions balance the loads' }, { eq: 'R = K·u − F', meaning: 'how the solver computes the reactions at the restrained degrees of freedom' }],
@@ -141,14 +145,15 @@
       interactive: { activity: 'fbd', text: 'Open the free-body diagram of a support node: see the reaction balance the member forces.' },
       practice: 'Change the right pin of the A-frame to a roller (Analyze, support tool S, Roller u_y = 0). The solver now reports a mechanism. Why? (Hint: what stops the two bars from spreading apart?)',
       check: [
-        { q: 'How many restraints does a roller give?', options: ['0', '1', '2'], answer: 1, why: 'A roller fixes one direction: across its rolling surface.' },
+        { q: 'How many restraints does a roller give?', options: ['0', '1', '2'], answer: 1, why: 'A roller fixes one direction: normal to the surface it rolls on. It leaves the joint free to move along that surface.' },
         { q: 'Why does a reaction occur?', options: ['Supports are always loaded', 'To keep a fixed degree of freedom from moving, the support must push or pull', 'Because of gravity only'], answer: 1, why: 'The reaction is the force the support needs to apply so that the restrained direction does not move.' },
         { q: 'A truss has only two rollers, both rolling horizontally. Is it stable?', options: ['Yes', 'No: nothing stops it sliding along x'], answer: 1, why: 'Both rollers only resist vertical movement, so the whole truss can slide horizontally: a mechanism.' },
       ],
-      summary: 'Each support fixes one or two degrees of freedom, and supplies a reaction in each. The reactions balance the loads: ΣF_x = ΣF_y = ΣM = 0 for the whole truss.',
+      summary: 'Each support fixes one or two degrees of freedom, and supplies a reaction in each; a roller fixes the direction normal to its surface. The reactions balance the loads: ΣF_x = ΣF_y = ΣM = 0 for the whole truss. These three equations alone give the reactions when there are exactly three independent restraints.',
       misconceptions: [
         ['More supports always make a truss safer.', 'Extra restraints make it indeterminate: forces then depend on stiffness, and settlements or temperature can load it.'],
-        ['A roller can pull as well as push across its surface.', 'In TrussLab, as in most analysis, a restraint works both ways. A real roller may lift off if pulled: check the sign of the reaction.'],
+        ['A roller only ever pushes, so the model can never give a pulling reaction.', 'In TrussLab, as in most analysis, a restraint works both ways, so a roller reaction can come out pulling. A real roller may lift off if it is pulled: check the sign of the reaction.'],
+        ['A roller always fixes vertical movement.', 'A roller fixes the movement normal to the surface it rolls on. That is vertical only on a horizontal surface; against a wall it is horizontal, and on an incline it is normal to the incline.'],
       ],
       challenge: { id: 'three-restraints', text: 'Put a roller under the right foot of the A-frame instead of the pin: on its own it is a mechanism, because nothing stops the bars spreading apart. Add one member so that the frame is stable with exactly three restraints.',
         criteria: [{ id: 'three', label: 'exactly 3 restraints (a pin and a roller)', test: (m) => restraintCount(m) === 3 }, { id: 'members', label: 'the A-frame with one added member (3 members, 3 nodes)', test: (m) => m.members.length === 3 && m.nodes.length === 3 }, { id: 'stable', label: 'stable', test: (m, r) => !!(r && r.ok) }] },
@@ -182,13 +187,13 @@
       interactive: { activity: 'inspector', text: 'In Analyze, select a member: the Inspector shows this calculation step by step for it.' },
       practice: 'Double the area of the A-frame bars (Design, Sections). Predict first: what happens to N, σ and δ?',
       check: [
-        { q: 'You double the area A of every member of a determinate truss. What happens to the member forces N?', options: ['They double', 'They halve', 'They stay the same'], answer: 2, why: 'In a determinate truss the forces follow from equilibrium alone. The stresses halve, and so do the changes of length.' },
+        { q: 'You double the area A of every member of a statically determinate truss loaded only by nodal loads (no self-weight case). What happens to the member forces N?', options: ['They double', 'They halve', 'They stay the same'], answer: 2, why: 'In a statically determinate truss the forces follow from equilibrium with the loads alone, and the nodal loads do not change. The stresses halve, and so do the changes of length. With self-weight included this no longer holds: the self-weight grows with A, so the loads and the forces change too.' },
         { q: 'A 2 m steel bar (E = 200 GPa) is stretched by 1 mm. What is its strain?', options: ['0.0005', '0.002', '0.5'], answer: 0, why: 'ε = δ/L = 0.001 m / 2 m = 0.0005.' },
         { q: 'What is the stress in that bar?', options: ['100 MPa', '200 MPa', '400 MPa'], answer: 0, why: 'σ = E·ε = 200 000 MPa × 0.0005 = 100 MPa.' },
       ],
       summary: 'σ = N/A, ε = δ/L, σ = E·ε, so N = (E·A/L)·δ: each member is an axial spring. The change of length comes from the end displacements along the member.',
       misconceptions: [
-        ['A bigger section always lowers the forces.', 'In a determinate truss forces depend only on geometry and loads; a bigger section lowers the stress, not the force. In an indeterminate truss stiffer members attract more force.'],
+        ['A bigger section always lowers the forces.', 'In a statically determinate truss forces depend only on geometry and loads; a bigger section lowers the stress, not the force, as long as the loads stay the same. Self-weight is an exception: it grows with the section, and so do the forces it causes. In an indeterminate truss stiffer members attract more force.'],
         ['Stress and force are the same thing.', 'Stress is force per area. Two members with the same force can have very different stresses.'],
       ],
       challenge: { id: 'stress-limit', text: 'Change the section of the A-frame bars (Design, Sections) so that the stress in every bar is at most 50 MPa, keeping the 100 kN load.',

@@ -243,10 +243,139 @@
     }
     return null;
   }
-  /** Why member k is in the state the solver found: its δ and N, and a zero-force rule when one applies. */
+  /**
+   * Why member k carries no force, by the strongest argument that holds exactly (Phase 1, milestone 1.2):
+   *  'two-members' / 'collinear-pair': a joint rule (zeroForceRule) at an unloaded, unsupported joint;
+   *  'symmetric-pair': symmetric loads on a symmetric, statically determinate truss (see symmetricPair);
+   *  'load-specific': the solver finds it zero for this loading, but no rule or symmetry argument above
+   *    explains it (it may carry force under other loads);
+   *  'none': the member is not a zero-force member (or the result is not a stable solution).
+   * Every type except 'none' is returned only when the solver itself classifies the member as zero.
+   */
+  function zeroForceReason(model, result, k) {
+    if (!result || !result.ok || !result.members[k] || result.members[k].state !== 'zero') return { type: 'none', member: k };
+    const rule = zeroForceRule(model, result, k);
+    if (rule) return Object.assign({ member: k }, rule);
+    const sym = symmetricPair(model, result, k);
+    if (sym) return Object.assign({ type: 'symmetric-pair', member: k }, sym);
+    return { type: 'load-specific', member: k };
+  }
+  /**
+   * The symmetry argument for a zero-force member, or null. It is used only where it holds exactly:
+   *  1. the truss is stable and statically determinate (degree 0): its member forces are fixed uniquely by
+   *     the loads and reactions, so a mirror-symmetric set of external forces gives mirror-symmetric
+   *     member forces (mirror members carry equal forces);
+   *  2. the geometry (active nodes and members), sections (E, A) and loads are mirror-symmetric about a
+   *     vertical line, and so are the solver's reactions (R_x changes sign, R_y does not; a pin and a
+   *     roller qualify when the pin's horizontal reaction is zero, as in the Warren example);
+   *  3. member k and its mirror partner (a different member) meet at a joint on the line of symmetry that
+   *     carries no load and no support, and every other member at that joint is horizontal. Vertical
+   *     equilibrium of that joint then reads 2·N·e_y = 0 with e_y ≠ 0, so N = 0;
+   *  4. the solver classifies both members as zero.
+   * Symmetry alone proves nothing: most mirror pairs carry equal, non-zero forces.
+   * Tolerances: positions within 1e-9 × the size of the active model (its larger extent), so the test
+   * does not depend on units or scale; loads and reactions within 1e-9 × the solver's reference force
+   * Fref; E and A equal to a relative 1e-9; a member counts as horizontal when |sin| ≤ 1e-9. The
+   * solver's results are exact to near machine precision, so these only absorb round-off, never a real
+   * asymmetry of engineering size.
+   */
+  function symmetricPair(model, result, k) {
+    const d = result.determinacy;
+    if (!d || d.degree !== 0) return null;
+    const act = [];
+    result.nodes.forEach((n, i) => { if (n.active) act.push(i); });
+    if (act.length < 2) return null;
+    const xs = act.map((i) => model.nodes[i].x), ys = act.map((i) => model.nodes[i].y);
+    const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1e-12);
+    const gtol = 1e-9 * size, x0 = (Math.max(...xs) + Math.min(...xs)) / 2;
+    const ftol = 1e-9 * Math.max(result.summary && result.summary.Fref ? result.summary.Fref : 0, 1e-12);
+    const mirrorNode = new Map();
+    for (const i of act) {
+      const n = model.nodes[i], mx = 2 * x0 - n.x;
+      const j = act.find((jj) => Math.abs(model.nodes[jj].x - mx) <= gtol && Math.abs(model.nodes[jj].y - n.y) <= gtol);
+      if (j === undefined) return null;
+      mirrorNode.set(i, j);
+    }
+    const F = result.F || [];
+    const fx = (i) => F[2 * i] || 0, fy = (i) => F[2 * i + 1] || 0;
+    for (const i of act) {
+      const j = mirrorNode.get(i), ni = result.nodes[i], nj = result.nodes[j];
+      if (Math.abs(fx(i) + fx(j)) > ftol || Math.abs(fy(i) - fy(j)) > ftol) return null;
+      if (Math.abs(ni.rx + nj.rx) > ftol || Math.abs(ni.ry - nj.ry) > ftol) return null;
+    }
+    const mirrorMember = (kk) => {
+      const mr = result.members[kk], a = mirrorNode.get(mr.i), b = mirrorNode.get(mr.j);
+      return result.members.findIndex((x) => (x.i === a && x.j === b) || (x.i === b && x.j === a));
+    };
+    const rel = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b));
+    for (let kk = 0; kk < result.members.length; kk++) {
+      const p = mirrorMember(kk);
+      if (p < 0) return null;
+      if (!rel(result.members[kk].E, result.members[p].E) || !rel(result.members[kk].A, result.members[p].A)) return null;
+    }
+    const partner = mirrorMember(k);
+    if (partner === k || result.members[partner].state !== 'zero') return null;
+    const mk = result.members[k], mp = result.members[partner];
+    const shared = [mk.i, mk.j].find((n) => n === mp.i || n === mp.j);
+    if (shared === undefined || mirrorNode.get(shared) !== shared) return null;
+    const ns = result.nodes[shared];
+    if (ns.restrained[0] || ns.restrained[1] || fx(shared) !== 0 || fy(shared) !== 0) return null;
+    if (Math.abs(mk.s) <= 1e-9) return null;
+    const othersHorizontal = result.members.every((x, kk) => kk === k || kk === partner || (x.i !== shared && x.j !== shared) || Math.abs(x.s) <= 1e-9);
+    if (!othersHorizontal) return null;
+    return { node: shared, partner, axisX: x0 };
+  }
+  /** Why member k is in the state the solver found: its δ and N, the joint rule (`rule`, kept for
+   *  compatibility) and the full zero-force reason (`zero`, see zeroForceReason). */
   function predictionReason(model, result, k) {
-    const mr = result.members[k];
-    return { member: k, state: mr.state, elong: mr.elong, force: mr.force, rule: mr.state === 'zero' ? zeroForceRule(model, result, k) : null };
+    const mr = result.members[k], isZero = mr.state === 'zero';
+    return { member: k, state: mr.state, elong: mr.elong, force: mr.force, rule: isZero ? zeroForceRule(model, result, k) : null, zero: isZero ? zeroForceReason(model, result, k) : null };
+  }
+
+  /* =====================================================================
+   * 3b. Static determinacy, as the solver's own count can state it (Phase 1, milestone 1.1)
+   *    Reads result.ok and result.determinacy = { m, r, j, degree } (active nodes only). It never solves.
+   *    Reactions and member forces are separate questions:
+   *     - reactionsFrom 'whole-truss': stable with r = 3. The three equations of the whole truss
+   *       (ΣF_x = 0, ΣF_y = 0, ΣM = 0) give the three reactions;
+   *     - reactionsFrom 'statics': stable, degree 0, r > 3. Statics gives every reaction, but needs the
+   *       equations of the joints as well (the A-frame and the cantilever: r = 4, degree 0);
+   *     - reactionsFrom 'stiffness': stable, degree > 0, r > 3. A conservative classification: the
+   *       reactions shown come from the stiffness solution. Statics alone determines them only where parts
+   *       of the truss that can move relative to each other once the supports are removed (internal
+   *       hinges) supply extra equations, which r and the degree cannot tell; this is not a claim that a
+   *       hand solution is impossible (a three-hinged truss with an internally redundant half has r = 4 and
+   *       degree 1, and statically determinate reactions);
+   *     - forcesFromStatics = (degree === 0): with degree > 0, at least one member force or reaction is
+   *       fixed only with compatibility.
+   *    An unstable result has applicable: false and no classification.
+   * ===================================================================== */
+  function staticDeterminacy(result) {
+    const d = result && result.determinacy;
+    if (!result || !d) return { applicable: false, reactionsFrom: null, forcesFromStatics: null, degree: null, r: null, reason: 'No analysis result.' };
+    const base = { degree: d.degree, r: d.r, m: d.m, j: d.j };
+    if (!result.ok) {
+      return Object.assign({ applicable: false, reactionsFrom: null, forcesFromStatics: null,
+        reason: 'The structure is unstable (a mechanism): it has no unique equilibrium solution, so neither its reactions nor its member forces are determined.' }, base);
+    }
+    const forcesFromStatics = d.degree === 0;
+    let reactionsFrom, reason;
+    if (d.r === 3) {
+      reactionsFrom = 'whole-truss';
+      reason = 'The supports give three independent restraints, so the three equilibrium equations of the whole truss (ΣF_x = 0, ΣF_y = 0, ΣM = 0) give the reactions.';
+    } else if (forcesFromStatics) {
+      reactionsFrom = 'statics';
+      reason = `The supports give ${d.r} restraints, more than the three equations of the whole truss can find on their own. The truss is statically determinate (m + r − 2j = 0), so statics still gives every reaction, using the equilibrium of the joints as well.`;
+    } else {
+      reactionsFrom = 'stiffness';
+      reason = `The supports give ${d.r} restraints and m + r − 2j = ${d.degree} > 0. The reactions shown come from the stiffness solution, which also uses the compatibility of the members' deformations. Equilibrium alone determines them only in special cases, for example where internal hinges supply extra equations; TrussLab does not check for those, so it does not claim that a hand solution is impossible.`;
+    }
+    reason += forcesFromStatics
+      ? ' Every member force then follows from the equilibrium of the joints.'
+      : d.r === 3
+        ? ` But m + r − 2j = ${d.degree} > 0 with only three restraints, so the redundancy is inside the truss: equilibrium alone cannot fix every member force, and at least one depends on compatibility. Even with the reactions known, the method of joints reaches joints with more unknown forces than equations.`
+        : ` Because m + r − 2j = ${d.degree} > 0, equilibrium alone cannot fix every member force and reaction: at least one depends on compatibility. Once the reactions are known, the method of joints may still find every member force (when all the redundancy is in the supports), or it may reach joints with too many unknowns (when the redundancy is inside the truss).`;
+    return Object.assign({ applicable: true, reactionsFrom, forcesFromStatics, reason }, base);
   }
   /**
    * Compares predictions with the solver. `predictions` is an array (one entry per member) of 'tension',
@@ -290,7 +419,8 @@
   /* =====================================================================
    * 5. The method of joints, as a manual exercise (milestone 8)
    *    The learner solves one joint at a time: the applied loads and the reactions are known (the
-   *    reactions follow from the equilibrium of the whole truss), members already solved are known, and at
+   *    reactions are the solver's, R = K·u − F; staticDeterminacy says whether and how statics alone would
+   *    give them), members already solved are known, and at
    *    most two member forces may be unknown. Each unknown is assumed in tension (N > 0); a negative answer
    *    means compression. Answers are checked against the solver's N. The 2 × 2 solution of the joint is
    *    returned too, so the method can be shown to give the solver's numbers; it is not used to analyse
@@ -445,6 +575,7 @@
     EXPLORER_STAGES, EXPLORER_MAX_DOFS, explorer, memberTransformation, assemblyContribution, entryContributions,
     fbd, jointExercise, nextJoint, checkJointAnswers,
     PI2, memberCalc, jointForces, nodeCalc,
-    STATES, zeroForceRule, predictionReason, checkPredictions, PREDICTION_EXERCISES,
+    STATES, zeroForceRule, zeroForceReason, predictionReason, checkPredictions, PREDICTION_EXERCISES,
+    staticDeterminacy,
   });
 });

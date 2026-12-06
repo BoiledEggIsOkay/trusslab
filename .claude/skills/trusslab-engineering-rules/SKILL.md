@@ -1,6 +1,6 @@
 ---
 name: trusslab-engineering-rules
-description: The engineering and mathematical rules TrussLab follows, covering the structural model and its restrictions, units and sign conventions, supports and rotated nodal frames, and the agreed rules for load cases, settlements, the load factor λ, combinations, self-weight, sizing and deflection, with references for the model and save-file format, the analysis mathematics in fea-core.js, and the design conventions. Use it whenever you implement, review, test or explain anything that changes what TrussLab calculates, stores, imports or exports, how results are combined or checked, or how they are presented to learners, including Inspector, lesson and help text.
+description: The engineering and mathematical rules TrussLab follows, covering the structural model and its restrictions, units and sign conventions, supports and rotated nodal frames, and the agreed rules for load cases, settlements, the load multiplier λ, combinations, self-weight, sizing and deflection, with references for the model and save-file format, the analysis mathematics in fea-core.js, and the design conventions. Use it whenever you implement, review, test or explain anything that changes what TrussLab calculates, stores, imports or exports, how results are combined or checked, or how they are presented to learners, including Inspector, lesson and help text.
 ---
 
 # TrussLab engineering rules

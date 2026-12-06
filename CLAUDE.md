@@ -42,11 +42,11 @@ Saved sessions live in `localStorage` under `trusslab.session.v2`; `trusslab.ses
 
 ## Tests
 
-- Headless: `.claude/skills/trusslab-testing/scripts/check.sh` syntax-checks every `.js` file and runs every `test/*.test.js` suite. Today: `fea-core` 41, `model` 722 (with the nine examples at λ = 1 against the regression baseline `test/fixtures/examples-baseline.js`), `education` 157, `design` 61, `lessons` 58 checks.
+- Headless: `.claude/skills/trusslab-testing/scripts/check.sh` syntax-checks every `.js` file and runs every `test/*.test.js` suite. Today: `fea-core` 41, `model` 722 (with the nine examples at λ = 1 against the regression baseline `test/fixtures/examples-baseline.js`), `education` 203, `design` 61, `lessons` 74 checks.
 - Browser smoke test (`test/browser-smoke.js`), in two modes:
   - `index.html?smoke` runs every scenario against the real page and must end with PASS.
   - `index.html?smoke=selftest` adds one deliberately failing scenario. It ends with PASS only if exactly that scenario fails and every clean-up check still passes, which shows that a failing test cannot damage the user's work.
-  - `python3 -I .claude/skills/trusslab-testing/scripts/browser_check.py` runs both in headless Chrome (314 checks pass in `?smoke` today; Safari and Firefox need a manual run).
+  - `python3 -I .claude/skills/trusslab-testing/scripts/browser_check.py` runs both in headless Chrome (319 checks pass in `?smoke` today; Safari and Firefox need a manual run).
 - Report browser verification only when it has actually been performed in a browser. If no browser is available, say so, list the smoke test as unverified, and give the user the manual verification steps in `docs/development/local-testing.md`.
 
 ## Roadmap
@@ -66,7 +66,9 @@ Done:
 
 The rules and decisions behind each milestone are in `README.md` and in `trusslab-engineering-rules` with its references.
 
-Next: no further milestone is scheduled.
+- Rev 12, educational expansion Phase 1 (milestones 1.1–1.4, specified in `docs/education/`): roller, determinacy and method-of-joints explanations with `TrussEducation.staticDeterminacy`; zero-force reasons with `TrussEducation.zeroForceReason` (symmetry only where exact); λ is the "load multiplier" in all user-visible text (internal `loadFactor` ids unchanged); documentation drift (E12) corrected.
+
+Next: Phase 2 of the educational expansion (minimal educational infrastructure, `docs/education/education-roadmap.md` §4).
 
 Not planned for now: an AI tutor, beam or frame elements, 3D, dynamics, brute-force optimisation, automated grading of written reasoning, gamification.
 

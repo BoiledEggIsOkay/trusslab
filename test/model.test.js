@@ -379,9 +379,9 @@ testCase('Solver input (toAnalysisInput)', () => {
   same('members carry 0-based node indices and E, A, I, σy from their section and material', inp.members[1], { i: 1, j: 2, E: 200e9, A: 1e-3, I: 1e-6, fy: 250e6 });
   same('options carry the target safety factor', inp.options, { targetSF: 1.5 });
   const scaled = TM.toAnalysisInput(m, { loadFactor: 2.5, targetSF: 2 });
-  check('the load factor multiplies the nodal loads', scaled.nodes[2].fy === -250e3 && scaled.nodes[0].fy === 0);
+  check('the load multiplier λ multiplies the nodal loads', scaled.nodes[2].fy === -250e3 && scaled.nodes[0].fy === 0);
   const dflt = TM.toAnalysisInput(m);
-  check('defaults: load factor 1, and no target safety factor (the solver default applies)', dflt.nodes[2].fy === -100e3 && Object.keys(dflt.options).length === 0);
+  check('defaults: load multiplier λ = 1, and no target safety factor (the solver default applies)', dflt.nodes[2].fy === -100e3 && Object.keys(dflt.options).length === 0);
   check('the model is unchanged afterwards', JSON.stringify(TM.serialize(m)) === before);
   check('the input shares no objects with the model', inp.nodes.every((n, i) => n !== m.nodes[i] && n !== m.nodes[i].support && n !== m.nodes[i].load));
   inp.nodes[2].fy = 1; inp.nodes[0].fixX = false; inp.members[0].A = 99;
@@ -391,7 +391,7 @@ testCase('Solver input (toAnalysisInput)', () => {
 // λ multiplies every action of the load case, nodal loads and settlements alike (milestone 3; this replaces the
 // temporary characterisation test of milestone 2). The model is linear: K_ff u_f = F_f − K_fs u_s, so scaling
 // F and u_s by λ scales u, N = (EA/L)·Δu·e and R = K u − F by λ. λ = 0 is the zero-action state of a stable structure.
-testCase('Load factor λ scales nodal loads and settlements alike', () => {
+testCase('Load multiplier λ scales nodal loads and settlements alike', () => {
   const settlementOnly = TM.buildExample('settlement');
   settlementOnly.activeCase.loads.clear();
   const models = [['loads only (Pratt)', TM.buildExample('pratt')], ['settlement only (two-span truss, loads removed)', settlementOnly],
@@ -1057,7 +1057,7 @@ testCase('The self-weight case is saved, read and restored', () => {
   check('an undo snapshot (the serialised model) restores it too', TM.isGeneratedCase(undone.loadCases[1]) && loadsJSON(undone, undone.loadCases[1]) === loadsJSON(m, sw));
 });
 
-testCase('Self-weight and the load factor λ', () => {
+testCase('Self-weight and the load multiplier λ', () => {
   const { m, C } = swTruss();
   const sw = TM.addSelfWeightCase(m);
   const in1 = TM.toAnalysisInput(m, { loadFactor: 1, loadCase: sw }), in2 = TM.toAnalysisInput(m, { loadFactor: 2, loadCase: sw });

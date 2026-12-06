@@ -119,6 +119,39 @@ testCase('Challenges are judged on objective criteria from the model and the sol
   check('the understanding check marks an answer and explains it', q.correct && /equilibrium/.test(q.why) && !TL.checkAnswer(L('stress'), 0, 0).correct);
 });
 
+testCase('Phase 1 accuracy fixes in the lesson text (E2, E3, E6, E7)', () => {
+  const L = (id) => TL.lesson(id);
+  const all = (l) => [l.intro, ...l.explanation, l.summary, ...l.check.map((x) => `${x.q} ${x.options.join(' ')} ${x.why}`), ...l.misconceptions.flat()].join('\n');
+  const s3 = all(L('supports'));
+  // E2: a roller fixes the direction normal to its surface (rollerX fixes u_y, rollerY fixes u_x, inclined fixes y′)
+  check('E2: lesson 3 no longer says a roller "can only push across that surface"', !/so it can only push across that surface/.test(s3));
+  check('E2: the member sentence of lesson 2 stays ("can only push or pull along its own line")', /can only push or pull along its own line/.test(all(L('axial'))));
+  check('E2: a roller fixes the direction normal to its surface and leaves it free along the surface', /normal \(perpendicular\) to the surface it rolls on/.test(s3) && /move freely along that surface/.test(s3));
+  check('E2: horizontal, vertical-wall and inclined rollers are each described', /horizontal surface it fixes vertical movement/.test(s3) && /vertical wall it fixes horizontal movement/.test(s3) && /inclined roller fixes the movement normal to its incline/.test(s3));
+  check('E2: restraints work both ways, and a real roller may lift off (check the sign)', /works both ways/.test(s3) && /lift off/.test(s3));
+  // ... and the text agrees with the support model: the roller types fix the directions the text gives
+  const sup = (type, angle) => { const n = TM.makeNode(0, 0); TM.setSupport(n, type, angle); return TM.supportRestraint(n.support); };
+  const rx = sup('rollerX'), ry = sup('rollerY'), ri = sup('inclined', 30);
+  check('E2: the model agrees: "roller u_y = 0" fixes y only, "roller u_x = 0" fixes x only, the inclined roller fixes only y′ of its rotated frame', rx.fixY && !rx.fixX && ry.fixX && !ry.fixY && ri.fixY && !ri.fixX && ri.angle === 30, JSON.stringify([rx, ry, ri]));
+  // E3: three whole-truss equations give the reactions only with three independent restraints
+  check('E3: lesson 3 no longer says the three equations "give the reactions of a determinate truss"', !/give the reactions of a determinate truss/.test(s3));
+  check('E3: three equations suffice with exactly three restraints; the two-pin A-frame needs joint equations as well', /exactly three independent restraints/.test(s3) && /four restraints/.test(s3) && /equations of the joints/.test(s3));
+  check('E3: indeterminacy is tied to compatibility and the stiffness solution', /compatibility/.test(s3) && /stiffness solution/.test(s3));
+  // E7: doubling A leaves determinate forces unchanged only without self-weight
+  const q4 = L('stress').check[0];
+  check('E7: the lesson 4 question states its assumption (nodal loads only, no self-weight)', /no self-weight/.test(q4.q) && q4.answer === 2 && q4.options.length === 3);
+  check('E7: the explanation names the self-weight exception', /self-weight grows with A/.test(q4.why));
+  check('E7: the misconception text carries the same caveat', /Self-weight is an exception/.test(all(L('stress'))));
+  // E6: zero-force rules with their assumptions, and symmetry is not a zero-force test
+  const s2 = all(L('axial'));
+  check('E6: both joint rules state "no load and no support", and that they fail at a loaded or supported joint', (s2.match(/no load and no support/g) || []).length >= 2 && /Neither rule applies at a joint that carries a load or a support reaction/.test(s2));
+  check('E6: symmetry alone proves nothing; mirror members carry equal, mostly non-zero, forces', /Symmetry alone proves nothing/.test(s2) && /mirror members carry equal forces/.test(s2));
+  check('E6: the Warren explanation combines symmetry with joint equilibrium', /Warren truss/.test(s2) && /vertical equilibrium/.test(s2));
+  // stable ids are unchanged
+  const ids = JSON.stringify(TL.LESSONS.map((l) => [l.id, l.challenge && l.challenge.id]));
+  check('lesson ids and challenge ids are unchanged', ids === JSON.stringify([['trusses', 'stable-truss'], ['axial', 'predict-all'], ['supports', 'three-restraints'], ['stress', 'stress-limit'], ['stability', 'fix-mechanism'], ['dsm', null]]), ids);
+});
+
 testCase('Lesson progress in storage: safe under failures', () => {
   const key = TL.PROGRESS_KEYS.user;
   let s = fakeStorage();

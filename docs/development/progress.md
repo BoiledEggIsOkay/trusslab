@@ -2,7 +2,7 @@
 
 Working log for the assignment that implemented milestones 6–11 in one pass, on top of the milestone 5 baseline, so that a new session (or a compacted context) can pick up where the work stopped. Detailed rules live in the Skills and their references.
 
-Started on top of `b2bd934` (Rev 9). **Nothing was committed or pushed during this assignment**: the maintainer reviews and commits.
+Started on top of `b2bd934` (Rev 9). Nothing was committed or pushed during this assignment: the maintainer reviewed the work and committed it afterwards as `3791c09` (Rev 10).
 
 ## Status
 

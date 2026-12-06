@@ -193,6 +193,122 @@ testCase('Zero-force rules: each one found is confirmed by the solver', () => {
   check('the prediction exercises are existing examples', ED.PREDICTION_EXERCISES.every((x) => TM.EXAMPLES.some(([k]) => k === x.example)));
 });
 
+/* ---------- Phase 1, milestones 1.1 and 1.2: static determinacy and zero-force reasons ---------- */
+/** A model from coordinates, members (node index pairs), supports and nodal loads. */
+function build(pts, mem, sup, loads) {
+  const m = TM.emptyModel('Test');
+  const N = pts.map(([x, y]) => { const n = TM.makeNode(x, y); m.nodes.push(n); return n; });
+  mem.forEach(([a, b]) => m.members.push(TM.makeMember(N[a], N[b], m.groups[0])));
+  sup.forEach(([i, t]) => TM.setSupport(N[i], t));
+  loads.forEach(([i, fx, fy]) => TM.setNodeLoad(m, N[i], fx, fy));
+  return m;
+}
+/** A square with both diagonals on a pin and a roller: r = 3, degree 1 (internally indeterminate). */
+const squareX = () => build([[0, 0], [2, 0], [2, 2], [0, 2]], [[0, 1], [1, 2], [2, 3], [3, 0], [0, 2], [1, 3]], [[0, 'pin'], [1, 'rollerX']], [[2, 10e3, -5e3]]);
+/** A three-hinged truss on two pins: a rigid triangle A(0,0)–(2,0)–C(2,3) and, joined at the crown hinge C, a
+ *  square C(2,3)–(5,3)–E(5,0)–(3,0) with both diagonals (internally redundant). r = 4, degree 1, but c = 1, so
+ *  its reactions are statically determinate (three-hinged statics), while one member force is not. */
+const threeHinged = () => build([[0, 0], [2, 0], [2, 3], [5, 3], [5, 0], [3, 0]], [[0, 1], [1, 2], [0, 2], [2, 3], [3, 4], [4, 5], [5, 2], [2, 4], [3, 5]], [[0, 'pin'], [4, 'pin']], [[2, 0, -10e3]]);
+
+testCase('staticDeterminacy: reactions and member forces classified from the solver\'s count (milestone 1.1)', () => {
+  const sd = (key) => ED.staticDeterminacy(analyse(TM.buildExample(key)));
+  // the nine examples (r and degree probed against FEA.analyze; blueprint §4.12)
+  for (const key of ['pratt', 'howe', 'warren', 'fink', 'inclined']) {
+    const s = sd(key);
+    check(`${key} (r = 3, degree 0): reactions from the whole truss, member forces from statics`, s.applicable && s.r === 3 && s.degree === 0 && s.reactionsFrom === 'whole-truss' && s.forcesFromStatics === true, JSON.stringify(s));
+  }
+  for (const key of ['aframe', 'cantilever']) {
+    const s = sd(key);
+    check(`${key} (r = 4, degree 0): determinate, reactions from statics with joint equations, never 'stiffness'`, s.applicable && s.r === 4 && s.degree === 0 && s.reactionsFrom === 'statics' && s.forcesFromStatics === true, JSON.stringify(s));
+  }
+  const st = sd('settlement');
+  check('settlement example (r = 4, degree 1): reactions from the stiffness solution, member forces not from statics alone', st.applicable && st.r === 4 && st.degree === 1 && st.reactionsFrom === 'stiffness' && st.forcesFromStatics === false, JSON.stringify(st));
+  check('... and the wording does not claim that statics cannot find them', /stiffness solution/.test(st.reason) && /does not claim that a hand solution is impossible/.test(st.reason) && !/cannot be found|impossible to find|statics cannot/.test(st.reason));
+  const me = sd('mechanism');
+  check('mechanism: not applicable, no classification (no numbers for an unstable model)', me.applicable === false && me.reactionsFrom === null && me.forcesFromStatics === null && /unstable/.test(me.reason));
+  // a triangle on a pin and a roller (the guided build): determinate, r = 3
+  const tri = triangle(4), rt = analyse(tri.m), stt = ED.staticDeterminacy(rt);
+  check('a triangle on a pin and a roller: whole-truss reactions, determinate', rt.ok && stt.reactionsFrom === 'whole-truss' && stt.forcesFromStatics === true);
+  // reaction and member-force classifications are distinct
+  const sq = squareX(), rs = analyse(sq), ss = ED.staticDeterminacy(rs);
+  check('a square with both diagonals on a pin and a roller (r = 3, degree 1): whole-truss reactions, but not every member force from statics',
+    rs.ok && rs.determinacy.r === 3 && rs.determinacy.degree === 1 && ss.reactionsFrom === 'whole-truss' && ss.forcesFromStatics === false, JSON.stringify(ss));
+  check('... and its reason puts the redundancy inside the truss, never in the supports (with r = 3 there is no external redundancy)',
+    /inside the truss/.test(ss.reason) && !/redundancy is in the supports/.test(ss.reason), ss.reason);
+  const th = threeHinged(), rh = analyse(th), sh = ED.staticDeterminacy(rh);
+  check('a three-hinged truss with a redundant half (r = 4, degree 1): conservatively \'stiffness\', not a mechanism', rh.ok && rh.determinacy.r === 4 && rh.determinacy.degree === 1 && sh.reactionsFrom === 'stiffness' && sh.forcesFromStatics === false, JSON.stringify(sh));
+  // ... whose reactions are nevertheless the three-hinged statics: ΣM_A = 0 gives E_y = 10 kN × 2 m / 5 m = 4 kN, A_y = 6 kN;
+  // the moment of the left part about the crown hinge C(2, 3): −2·A_y + 3·A_x = 0 gives A_x = 4 kN, E_x = −4 kN
+  near('three-hinged statics: A_x = 4 kN (hand statics)', rh.nodes[0].rx, 4e3, 1e-12);
+  near('three-hinged statics: A_y = 6 kN', rh.nodes[0].ry, 6e3, 1e-12);
+  near('three-hinged statics: E_x = −4 kN', rh.nodes[4].rx, -4e3, 1e-12);
+  near('three-hinged statics: E_y = 4 kN', rh.nodes[4].ry, 4e3, 1e-12);
+  check('... so the reason for \'stiffness\' names internal hinges as the case statics can still solve', /internal hinges/.test(sh.reason));
+  check('staticDeterminacy reads the result and never changes it', (() => { const before = JSON.stringify(rs.determinacy); ED.staticDeterminacy(rs); return JSON.stringify(rs.determinacy) === before; })());
+  check('no result: not applicable', ED.staticDeterminacy(null).applicable === false);
+});
+
+testCase('Zero-force reasons: joint rules with their assumptions, and symmetry only where it is exact (milestone 1.2)', () => {
+  const reasons = (m, r) => r.members.map((x, k) => ED.zeroForceReason(m, r, k).type);
+  // every zero-force member of every stable example gets a reason, and only zero-force members do
+  for (const [key] of TM.EXAMPLES) {
+    if (key === 'mechanism') continue;
+    const m = TM.buildExample(key), r = analyse(m), t = reasons(m, r);
+    check(`${key}: a reason other than 'none' exactly for the members the solver classifies as zero`, r.members.every((x, k) => (x.state === 'zero') === (t[k] !== 'none')), JSON.stringify(t));
+  }
+  const p = TM.buildExample('pratt'), rp = analyse(p);
+  check('Pratt M15: the collinear-pair rule (three members, two in line, unloaded and unsupported joint)', ED.zeroForceReason(p, rp, 14).type === 'collinear-pair');
+  const c = TM.buildExample('cantilever'), rc = analyse(c);
+  check('cantilever M11: the collinear-pair rule', ED.zeroForceReason(c, rc, 10).type === 'collinear-pair');
+  // the two-member rule: a node added off the line of two new members, unloaded, as in the smoke test
+  const tri = triangle(4);
+  const D = TM.makeNode(5, 3); tri.m.nodes.push(D); tri.m.members.push(TM.makeMember(tri.C, D, tri.m.groups[0]), TM.makeMember(D, tri.B, tri.m.groups[0]));
+  const rt = analyse(tri.m);
+  check('two non-collinear members at an unloaded, unsupported joint: both zero by the two-member rule', rt.ok && [3, 4].every((k) => rt.members[k].state === 'zero' && ED.zeroForceReason(tri.m, rt, k).type === 'two-members'));
+  // the rules do not apply at a loaded joint: load the Pratt joint of M15's collinear pair
+  const pl = TM.buildExample('pratt'), rp0 = analyse(pl), node = ED.zeroForceRule(pl, rp0, 14).node;
+  TM.setNodeLoad(pl, pl.nodes[node], 0, -20e3);
+  const rpl = analyse(pl);
+  check('a load at that joint invalidates the rule: no rule, and the solver finds M15 loaded', ED.zeroForceRule(pl, rpl, 14) === null && rpl.members[14].state !== 'zero' && ED.zeroForceReason(pl, rpl, 14).type === 'none');
+  // ... nor at a supported joint: the inclined example's supported nodes each have two members at an angle, and carry force
+  const inc = TM.buildExample('inclined'), ri = analyse(inc);
+  check('two members at a supported joint: no rule fires, and both carry force (the reaction balances them)', ri.members.every((x, k) => x.state !== 'zero' && ED.zeroForceRule(inc, ri, k) === null));
+  // E6: the Warren example's zero diagonals are explained by symmetry plus joint equilibrium
+  const w = TM.buildExample('warren'), rw = analyse(w), zw = rw.members.map((x, k) => (x.state === 'zero' ? k : -1)).filter((k) => k >= 0);
+  same('Warren: the solver finds exactly M14 and M15 zero', zw.map((k) => `M${k + 1}`), ['M14', 'M15']);
+  const r14 = ED.zeroForceReason(w, rw, 13);
+  check('Warren M14: symmetric-pair, partner M15, at the top joint N9 on the line of symmetry x = 10 m', r14.type === 'symmetric-pair' && r14.partner === 14 && r14.node === 8 && Math.abs(r14.axisX - 10) < 1e-12, JSON.stringify(r14));
+  check('... and no joint rule applies there (E6)', ED.zeroForceRule(w, rw, 13) === null && ED.zeroForceRule(w, rw, 14) === null);
+  // symmetry alone is not a zero-force test: mirror members carry equal, non-zero forces
+  near('Warren mirror pair M13 and M16 carry equal forces', rw.members[15].force, rw.members[12].force, 1e-12);
+  check('... which are not zero, so they get no zero-force reason', rw.members[12].state === 'tension' && ED.zeroForceReason(w, rw, 12).type === 'none' && ED.zeroForceReason(w, rw, 15).type === 'none');
+  // an unsymmetric load: the same geometry, but M14 and M15 now carry force
+  const wa = TM.buildExample('warren'); TM.setNodeLoad(wa, wa.nodes[1], 0, -60e3);
+  const rwa = analyse(wa);
+  check('Warren with an unsymmetric load: M14 and M15 carry force, and symmetry is not claimed', rwa.members[13].state !== 'zero' && rwa.members[14].state !== 'zero' && ED.zeroForceReason(wa, rwa, 13).type === 'none');
+  // a symmetric load on the axis joint itself: symmetric, but the joint is loaded, so the pair is not zero
+  const wc = TM.buildExample('warren'); TM.setNodeLoad(wc, wc.nodes[8], 0, -30e3);
+  const rwc = analyse(wc);
+  check('Warren loaded at the axis joint N9: symmetric, but the diagonals are loaded and no symmetric-pair reason is given', rwc.members[13].state !== 'zero' && ED.zeroForceReason(wc, rwc, 13).type === 'none');
+  // the symmetry argument is used only for a statically determinate truss: add a redundant top member N8–N10
+  const wr = TM.buildExample('warren'); wr.members.push(TM.makeMember(wr.nodes[7], wr.nodes[9], wr.members[6].group));
+  const rwr = analyse(wr);
+  check('Warren with a redundant member (degree 1): M14 and M15 still zero, but symmetric-pair is not claimed',
+    rwr.ok && rwr.determinacy.degree === 1 && rwr.members[13].state === 'zero' && ED.zeroForceReason(wr, rwr, 13).type === 'load-specific', ED.zeroForceReason(wr, rwr, 13).type);
+  // ... and only where the other members at the axis joint are horizontal: here a vertical member on the axis joins it
+  const vt = build([[0, 0], [4, 0], [8, 0], [4, 3]], [[0, 1], [1, 2], [0, 3], [3, 2], [1, 3]], [[0, 'pin'], [2, 'rollerX']], [[0, 0, -10e3], [2, 0, -10e3]]);
+  const rvt = analyse(vt);
+  check('a symmetric pair meeting a vertical member at the axis joint: zero here, but not explained by symmetry (load-specific)',
+    rvt.ok && rvt.determinacy.degree === 0 && rvt.members[2].state === 'zero' && ED.zeroForceReason(vt, rvt, 2).type === 'load-specific', ED.zeroForceReason(vt, rvt, 2).type);
+  // the settlement example (degree 1): zero members without a rule are load-specific, never symmetric-pair
+  const s = TM.buildExample('settlement'), rs = analyse(s), ts = reasons(s, rs);
+  check('settlement example (indeterminate): M1 and M15 are load-specific, M19 and M23 follow the collinear-pair rule', ts[0] === 'load-specific' && ts[14] === 'load-specific' && ts[18] === 'collinear-pair' && ts[22] === 'collinear-pair' && !ts.includes('symmetric-pair'), JSON.stringify(ts));
+  // the prediction reason carries the full zero-force reason
+  const why = ED.predictionReason(w, rw, 13);
+  check('predictionReason carries the zero-force reason (and keeps the joint rule field)', why.zero && why.zero.type === 'symmetric-pair' && why.rule === null);
+  check('an unstable result: no reason', ED.zeroForceReason(TM.buildExample('mechanism'), analyse(TM.buildExample('mechanism')), 0).type === 'none');
+});
+
 /* ---------- milestone 8: free-body diagrams and the method of joints ---------- */
 testCase('Free-body diagram: the forces on an isolated joint balance (ΣFx = ΣFy = 0)', () => {
   const m = TM.buildExample('aframe'), r = analyse(m);

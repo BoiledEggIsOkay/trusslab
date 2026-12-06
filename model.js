@@ -920,7 +920,7 @@
    * Builds the input for FEA.analyze() from a model. It never changes the model: every object it returns
    * is new. It analyses one action state: opts.combination, else opts.loadCase, else the active state (the
    * active combination, or the active case). A combination's actions are F = Σ γᵢ·Fᵢ and u_s = Σ γᵢ·u_s,ᵢ.
-   * The load factor λ (opts.loadFactor, default 1) then multiplies every action of that state once: nodal
+   * The load multiplier λ (opts.loadFactor, default 1) then multiplies every action of that state once: nodal
    * loads and prescribed settlements alike, so a combination gives λ·Σ γᵢ·Fᵢ. A settlement is passed along the
    * support frame axes x′, y′, and only on a fixed axis. The model is linear, so u(λ) = λ·u(1); λ = 0 is the
    * zero-action state. opts.targetSF is passed to the solver when given.

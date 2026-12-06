@@ -619,6 +619,15 @@
     check('second attempt: 2 of 2 right', /2 of 2 right/.test(text('#paneLearn')));
     press('.ws-nav [data-ws="analyze"]'); await settle();
     check('back in Analyze the results are shown, and the model was never changed', /Solved/.test(text('#statusPill')) && JSON.stringify(model()) === before);
+    press('.ws-nav [data-ws="learn"]');
+    // Phase 1 (E6): the Warren diagonals M14 and M15 are explained by symmetry together with joint equilibrium
+    await loadExample('warren'); await settle();
+    must('the Warren truss is open in the prediction activity', model().members.length === 19 && !!$('#paneLearn [data-pchoice="tension"][data-k="18"]'));
+    for (let k = 0; k < 19; k++) press(`#paneLearn [data-pchoice="tension"][data-k="${k}"]`);
+    press('#paneLearn [data-pact="check"]'); await settle();
+    check('Warren: the zero diagonals are explained by symmetric loads plus equilibrium at the axis joint, not by symmetry alone',
+      /M14 and its mirror image M15 meet at N9/.test(text('#paneLearn')) && /Symmetry alone would not prove this/.test(text('#paneLearn')));
+    press('.ws-nav [data-ws="analyze"]'); await settle();
   });
 
   /* ------------------------------------------------------------------ milestone 8: free-body diagram, method of joints */
@@ -655,6 +664,13 @@
     must('the next joint asks for the other bar', k === '1');
     setValue('#paneLearn [data-jans="1"]', '-62.5'); press('#paneLearn [data-jact="check"]'); await settle();
     check('every member found: the exercise says so and the results are shown again', /Every member force is found/.test(text('#paneLearn')) && !/Results hidden/.test(text('#health')));
+    // Phase 1 (E3): the reactions text follows staticDeterminacy; the two-pin A-frame (r = 4, degree 0) is determinate
+    press('#paneLearn [data-jact="restart"]'); await settle();
+    check('A-frame (two pins): the reactions follow from statics with the joint equations, not from the whole truss alone',
+      /statically determinate/.test(text('#paneLearn')) && /equilibrium of the joints as well/.test(text('#paneLearn')) && !/the reactions follow from the equilibrium of the whole truss/.test(text('#paneLearn')));
+    await loadExample('settlement'); await settle();
+    check('settlement example (r = 4, degree 1): the reactions shown come from the stiffness solution, and a hand solution is not denied',
+      /reactions shown come from the stiffness solution/.test(text('#paneLearn')) && /does not claim that a hand solution is impossible/.test(text('#paneLearn')));
     press('.ws-nav [data-ws="analyze"]');
   });
 
@@ -764,6 +780,10 @@
 
   scenario('λ scales loads and settlements alike; λ = 0 is the zero-action state of a stable structure', async () => {
     await loadExample('settlement');
+    // Phase 1 (DEC-09): λ is labelled "load multiplier", never "load factor"; the element ids stay
+    check('λ is labelled "Load multiplier λ" in the context bar and the View settings, with no "load factor" wording',
+      el('#numLoadFactor').getAttribute('aria-label') === 'Load multiplier λ' && /Load multiplier λ/.test(el('#numLoadFactor').closest('label').title)
+      && /Load multiplier λ/.test(el('label[for="rngLoadFactor"]').textContent) && !/load factor/i.test(document.body.textContent));
     setValue('#numLoadFactor', '2'); await settle();
     const r2 = T.results();
     check('λ = 2: the settled support moves 2 × 10 mm', r2.ok && r2.nodes[4].uy === 2 * -0.01, `uy = ${r2.nodes[4].uy}`);

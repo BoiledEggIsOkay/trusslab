@@ -55,7 +55,7 @@ Copy the wrapper that `fea-core.js` uses, so the same file works as a browser gl
 
 ### What DOM-free means here
 
-The file must not use `document`, `window`, `localStorage`, `sessionStorage`, `location`, `navigator`, `requestAnimationFrame`, `alert`/`confirm`, canvas or CSS. It must not read UI settings either: take the values it needs (load factor, target safety factor) as parameters. It returns numbers in SI base units; formatting for display (`fmt`, unit selection) stays in `script.js`.
+The file must not use `document`, `window`, `localStorage`, `sessionStorage`, `location`, `navigator`, `requestAnimationFrame`, `alert`/`confirm`, canvas or CSS. It must not read UI settings either: take the values it needs (load multiplier λ, target safety factor) as parameters. It returns numbers in SI base units; formatting for display (`fmt`, unit selection) stays in `script.js`.
 
 Check both ways:
 - `grep -nE '\b(document|window|localStorage|sessionStorage|location|navigator|requestAnimationFrame|alert|confirm)\b' model.js` should print nothing except comments;

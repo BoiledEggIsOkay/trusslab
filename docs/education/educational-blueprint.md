@@ -1,16 +1,46 @@
 # TrussLab Educational Blueprint
 
-*Status: planning document (no application change). Written 2026-11-30 against `main` at `3791c09` (Rev 10). It guides future education milestones. It does not authorise any of them. Every architectural, format or engineering decision listed in §14 needs the maintainer's approval before implementation, under the rules in `CLAUDE.md` and the project skills.*
+*Status: planning document (no application change). Written 2026-11-30 against `main` at `3791c09` (Rev 10). It guides future education milestones. It does not authorise any of them: each milestone still needs its own plan and approval under the rules in `CLAUDE.md` and the project skills. The decisions that govern them are in §14.*
+
+**The four Phase 0 documents.** Each has one responsibility. They cross-reference each other and do not repeat each other:
+
+| Document | Responsibility |
+|---|---|
+| `educational-blueprint.md` (this file) | **What** the learner learns and why: philosophy, audience, curriculum, prerequisites, experiments, teaching methods, mastery semantics, scope, priorities, phases, and the decision register |
+| `educational-architecture.md` | **How** the curriculum is represented and implemented: modules, schemas, assessment, mastery, persistence, legacy migration, sandboxes, interface, validation |
+| `education-roadmap.md` | **How** it is developed: milestones, dependencies, order, tests, review gates, acceptance and phase exit criteria |
+| `content-authoring-standard.md` | **How** content is written, calculated, assessed, sourced, reviewed and approved |
 
 *Revision 2 (Phase 0, 2026-11-30):*
 
-- *The maintainer's decisions D1–D15 are recorded in the decision register (§14), each with a status (Adopted, Provisional, Outstanding, Deferred, or Proposed by the Phase 0 specification).*
-- *D5 revises §11.4: experiments run in an isolated sandbox by default.*
+- *The maintainer's decisions DEC-01–DEC-15 are recorded in the decision register (§14), each with a status (Adopted, Provisional, Outstanding, Deferred, or Proposed by the Phase 0 specification).*
+- *DEC-05 revises §11.4: experiments run in an isolated sandbox by default.*
 - *Two companion documents now hold the software design and the development plan:*
   - *`educational-architecture.md`: how the curriculum is represented in software;*
   - *`education-roadmap.md`: the milestones.*
 
   *This blueprint remains the authority on what is taught. Where an earlier recommendation was superseded, it is kept and marked, not deleted.*
+
+*Revision 3 (final Phase 0 review, 2026-12-02, against `main` at `802901b`, Rev 11, clean working tree). No decision status was changed. Changes made:*
+
+- *The settlement and determinacy statements were corrected and collected in a new §4.12. The criterion "r > 3 and a non-rigid pattern" is exact only when the unsupported truss is internally rigid. Probes against the real solver found a stable truss with r = 4 and degree 1 that takes no force from any settlement (Appendix A.3).*
+- *The rules for legacy completion, evidence and mastery were made explicit (§10.1, §11.5, §11.7).*
+- *The phone routes were checked against the MVP units. One new proposal was recorded: SP11, which covers parameter controls in structural experiments (§11.6, §14.3).*
+- *The vertical-slice validation of Phase 2 was added (§13).*
+- *Three inline prerequisite lines (M6, B2, B5) were aligned with §5.3.*
+- *A recommendation was added for the decision-ID collision (§14.5).*
+
+*Revision 4 (Phase 0 completion, 2026-12-02, against `main` at `802901b`; application code unchanged). The maintainer's rulings for this revision are recorded in §14. Changes made:*
+
+- *Decisions were renamed `DEC-01` … `DEC-15`. The curriculum unit IDs, including D1–D14, are unchanged (§14.1).*
+- *SP1–SP11 are approved.*
+- *The description of the legacy lessons was corrected throughout. They stay unchanged in `TrussLessons.LESSONS`, with legacy records in `TrussCurriculum` (§3.4, §11.2, §11.3, §11.7, §13).*
+- *A3 is a soft prerequisite of A4 (§4.7, §5.2, §5.3).*
+- *The split-tier units are scheduled in full (§4.10b; roadmap §11.4).*
+- *Notation and physics corrections: F_g = m·g for weight, with W reserved for work; static friction |F_s| ≤ μ_s·F_N; quasi-static behaviour; favourable permanent actions (§4.4, §4.5, §4.10, §8.5).*
+- *The MVP capstone uses MVP concepts only. A6 is an optional extension (§4.10).*
+- *Assessment sittings and dependent-unit evidence were defined (§10.1, §10.2; architecture §9.4).*
+- *A fourth document was added: `content-authoring-standard.md`.*
 
 Throughout, **[verified]** marks a statement about the existing code that was confirmed during this investigation, by reading the code, by running the headless suites and the browser smoke test, or by running small probe scripts against the real modules outside the repository. Other statements about existing behaviour come from code reading.
 
@@ -44,9 +74,9 @@ All of it is DOM-free where it should be and headlessly tested (education 157 ch
 6. **An evidence-based mastery model** (§9–10): introduced → practised → demonstrated → mastered, plus "needs reinforcement". It uses objective items only, with no points, streaks or badges, and light spaced review.
 7. **Minimal architecture** (§11, specified in `educational-architecture.md`):
    - a few new DOM-free registries and modules (curriculum, glossary, assessment, a small physics module) in classic scripts;
-   - one content file per domain (D3, adopted);
-   - experiments in an isolated sandbox (D5, adopted);
-   - a progress format version 2 under the **new storage key** `trusslab.learn.v2` (D7, adopted).
+   - one content file per domain (DEC-03, adopted);
+   - experiments in an isolated sandbox (DEC-05, adopted);
+   - a progress format version 2 under the **new storage key** `trusslab.learn.v2` (DEC-07, adopted).
 
    No plugin system and no content management system.
 8. **A phased roadmap** (§13, detailed in `education-roadmap.md`). Fix and prepare → minimal infrastructure → the **MVP beginner path** (37 units, from "what is a force" to "analyse a Pratt truss by hand and check one member against yield and buckling") → core structural depth → the stiffness method → loads and design → enrichment.
@@ -54,21 +84,21 @@ All of it is DOM-free where it should be and headlessly tested (education 157 ch
 **Decisions** are collected in the register in §14.
 
 - **Adopted by the maintainer (2026-11-30):**
-  - limited motion content (D1);
-  - the `TrussPhysics` source-of-truth rule (D2);
-  - one content file per domain (D3);
-  - sandbox experiments (D5);
-  - learning on phones (D6);
-  - the new progress key (D7);
-  - evidence-based completion (D8);
-  - "load multiplier (λ)" (D9);
-  - the sourcing standard (D12);
-  - illustrative code combinations (D13);
-  - Guided by default (D14);
-  - a novice walkthrough (D15).
-- **Provisional:** the mastery thresholds (D10).
-- **Still outstanding:** where the Learn UI lives (D4) and progress export, import and reset (D11).
-- **Awaiting confirmation:** ten proposals made by the Phase 0 specification (SP1–SP10, §14.3).
+  - limited motion content (DEC-01);
+  - the `TrussPhysics` source-of-truth rule (DEC-02);
+  - one content file per domain (DEC-03);
+  - sandbox experiments (DEC-05);
+  - learning on phones (DEC-06);
+  - the new progress key (DEC-07);
+  - evidence-based completion (DEC-08);
+  - "load multiplier (λ)" (DEC-09);
+  - illustrative code combinations (DEC-13);
+  - Guided by default (DEC-14);
+  - a novice walkthrough (DEC-15).
+- **Provisional:** the mastery thresholds (DEC-10).
+- **Adopted sourcing standard, case selection deferred:** real-world case studies (DEC-12).
+- **Still outstanding:** where the Learn UI lives (DEC-04; the existing `script.js` §19 is the approved fallback) and progress export, import and reset (DEC-11). Neither is a dependency of any scheduled milestone.
+- **Approved (revision 4):** the eleven proposals of the Phase 0 specification, SP1–SP11 (§14.3).
 
 *(First-version list of open questions, superseded by §14: whether minimal motion content conflicts with "dynamics: not planned"; the storage key and the content-file layout; whether to extract the Learn UI from `script.js`; whether experiments edit the user's model or a sandbox; whether Learn simulations are allowed in phone view-only mode; renaming λ from "load factor" to "load multiplier" in the UI.)*
 
@@ -115,7 +145,7 @@ The ten principles requested, made operational. Each has a test that a reviewer 
 
 Two project-specific principles are inherited from `trusslab-engineering-rules` and `design-conventions.md` §6, and apply to all new content:
 
-- **P11. Numbers come from the solver or from a stated, tested formula** (made a rule by D2, adopted). Structural numbers come from `FEA.analyze()`. Non-structural physics numbers come from closed-form functions in a DOM-free module with headless tests (§11). There are no scripted imitations and no hand-typed results.
+- **P11. Numbers come from the solver or from a stated, tested formula** (made a rule by DEC-02, adopted). Structural numbers come from `FEA.analyze()`. Non-structural physics numbers come from closed-form functions in a DOM-free module with headless tests (§11). There are no scripted imitations and no hand-typed results.
 - **P12. Honest visuals and honest scope.** Label deformation scale factors. Never animate a load "travelling" through a truss. Show "unstable: no solution" for mechanisms. Keep the distinction between educational analysis and code-compliant design visible.
 
 ### 2.4 What "beginner" means here
@@ -182,7 +212,7 @@ Two **constraints** also shape any restructuring:
 |---|---|
 | **Retain unchanged** | `memberCalc`, `nodeCalc`, `jointForces`, `fbd`, `jointExercise`, `nextJoint`, `checkJointAnswers`, `checkPredictions`, `zeroForceRule`, `explorer`, `memberTransformation`, `assemblyContribution`, `entryContributions`; `resultsHidden()`; `evaluateChallenge` (objective criteria); the progress safety rules; the "every number is the solver's" rule; the misconception blocks; the challenge style |
 | **Expand** | Predictions (more structures, "what if" predictions such as changing A or h, reaction directions); FBD (whole-truss and section FBDs); method of joints (learner computes the reactions for determinate trusses); zero-force explanations (symmetry, other load cases); the guided build (more guided builds: a cantilever, a Warren); the Explorer (progressive reveal tied to K-domain units, a "reproduce this entry by hand" task) |
-| **Reorganise** | Split the six lessons into units of the new curriculum (mapping in §11.7); make prerequisites data; separate content from engine code (§11) |
+| **Reorganise** | Keep the six lessons unchanged as legacy units L1–L6, and teach their concepts again in new curriculum units, which replace them one by one (mapping and retirement in §11.7); make prerequisites data; separate content from engine code (§11) |
 | **Fix** | E2, E3, E6, E7, E12 (content); E4 and E5 (completion and evidence semantics) |
 | **Add** | Domains F, M, S (physics, mechanics, structural concepts); method of sections; materials depth (yield, strength, section properties, buckling lab); the DSM taught from 1D springs; loads, safety and design; glossary; equation cards; mastery and review |
 | **Architectural change (future)** | Curriculum and glossary registries, assessment logic, physics closed-form module, progress version 2 under a new key, possibly a Learn UI file (§11) |
@@ -196,7 +226,15 @@ Two **constraints** also shape any restructuring:
 The suggested six domains were evaluated against the dependency rule "nothing is used before it is taught". Four changes resulted:
 
 1. **The DSM moved after materials.** The initial Domain 4 contained the Direct Stiffness Method, which needs axial stiffness k = EA/L, Hooke's law and deformation compatibility: all in the initial Domain 5. Domain 4 is therefore split. **Domain 4 (truss analysis by hand)** comes before materials; **Domain 6 (the stiffness method)** comes after.
-2. **Load cases, combinations, self-weight and settlements moved to design.** In the initial framework they sat in statics. Their meaning (why separate actions, why factor them, why settlements matter) is a design idea. Settlements also need the stiffness method to be understood: a determinate truss takes no member force from a settlement, while one with redundant supports (externally indeterminate, r > 3) does, unless the settlement pattern is a rigid-body movement [verified: `fea-core.test.js` "Determinate settlement"; settlement example]. A truss that is only internally indeterminate (r = 3) also takes none *(wording corrected in Phase 0 after the engineering review; the first text said "an indeterminate one does")*.
+2. **Load cases, combinations, self-weight and settlements moved to design.** In the initial framework they sat in statics. Their meaning (why separate actions, why factor them, why settlements matter) is a design idea. Settlements also need the stiffness method to be understood. Whether a settlement causes member forces is a question of compatibility, not of equilibrium (§4.12):
+
+   - a determinate truss takes no member force from a settlement;
+   - nor does a stable truss with r = 3, even if it is internally indeterminate;
+   - a truss whose supports are externally redundant does take force, unless the settlement pattern is one that the truss can follow without stretching any member.
+
+   [verified: `fea-core.test.js` "Determinate settlement"; the settlement example; probes in Appendix A.3.]
+
+   *(Wording corrected twice. In Phase 0, after the engineering review: the first text said "an indeterminate one does". In revision 3: the Phase 0 text equated redundant supports with r > 3, and that holds only when the unsupported truss is internally rigid.)*
 3. **Domain 1 was trimmed and Domain 2 sharpened.** Power, momentum and impulse are not needed for statics; they become a single enrichment note on dynamic loads. Moments, couples and rigid bodies live entirely in Domain 2, which teaches the mathematical tools in context.
 4. **An orientation domain (O) was added.** Learners need to know how TrussLab teaches (predict, observe, explain), and can take a short placement check to skip what they know.
 
@@ -219,7 +257,7 @@ Beams, frames, arches and cables stay in Domain 3 as **conceptual contrasts** th
 Each unit below gives:
 
 - **ID and title**;
-- **Tier**: `MVP` = minimum viable beginner path, `Core`, `Adv` (advanced) or `Enr` (optional enrichment);
+- **Tier**: `MVP` = minimum viable beginner path, `Core`, `Adv` (advanced) or `Enr` (optional enrichment). A split tier such as "MVP (count), Core (nuance)" means that the unit first appears at the earlier tier, and its later material is scheduled separately (§4.10b; roadmap §11.4);
 - **Archetype** (§6.3): T1 phenomenon/conceptual, T2 quantity-building, T3 mathematical tool, T4 procedural method, T5 predict–observe–explain, T6 computational glass-box, T7 design studio, T8 synthesis/review;
 - **Requires**: hard prerequisite units, then **Recommended**: soft prerequisites. The table in §5.3 is authoritative; the inline lines were aligned with it in Phase 0;
 - **Objectives**: what the learner can do afterwards (observable verbs);
@@ -268,7 +306,7 @@ Each unit below gives:
 **F4 Describing motion: velocity and acceleration** · Core (short) · T2 · Requires: F3
 - Objectives: define velocity as rate of change of position and acceleration as rate of change of velocity; state that "at rest" means zero velocity, and "equilibrium" means zero acceleration.
 - Content: only what Newton's second law needs. One-dimensional, constant-acceleration examples; no projectile catalogue. Calculus notation optional (Enr).
-- TrussLab: N F-X3 (D1 adopted: net force, acceleration, F = m·a and constant-acceleration motion only, to explain statics and equilibrium; no structural dynamics, vibration or impact).
+- TrussLab: N F-X3 (DEC-01 adopted: net force, acceleration, F = m·a and constant-acceleration motion only, to explain statics and equilibrium; no structural dynamics, vibration or impact).
 - Misconceptions: "no force means no motion"; "zero velocity means zero acceleration".
 - Revisited in: F7.
 
@@ -280,7 +318,7 @@ Each unit below gives:
 - Revisited in: F7, M4, S4.
 
 **F6 Mass, weight, gravity and density** · MVP · T5 · Requires: F5 · Recommended: F1
-- Objectives: distinguish mass (kg, amount of matter and resistance to acceleration) from weight (N, the gravitational force W = m·g); use g ≈ 9.81 m/s² near Earth's surface (TrussLab uses the standard value 9.80665 m/s²); compute density ρ = m/V and the weight of a bar W = ρ·A·L·g.
+- Objectives: distinguish mass (kg, amount of matter and resistance to acceleration) from weight (N, the gravitational force F_g = m·g); use g ≈ 9.81 m/s² near Earth's surface (TrussLab uses the standard value 9.80665 m/s²); compute density ρ = m/V and the weight of a bar F_g = ρ·A·L·g. (W is reserved for work, §8.5.)
 - Content: why scales "in kg" really measure force; weight varies with location, mass does not.
 - TrussLab: N F-X2; E self-weight formula (`model.js` `memberSelfWeight`).
 - Misconceptions: "kg is a unit of weight"; "heavier objects fall faster".
@@ -292,7 +330,7 @@ Each unit below gives:
   - explain that ΣF = 0 implies zero acceleration (first and second laws);
   - identify third-law pairs as acting on *different* bodies;
   - define static equilibrium (at rest, ΣF = 0, and later ΣM = 0);
-  - state that TrussLab assumes loads applied slowly enough that the structure is in static equilibrium at every instant (quasi-static).
+  - explain TrussLab's quasi-static idealisation: when loads change slowly enough that inertial effects (m·a) are negligible, the structure can be treated as passing through a sequence of equilibrium states, each analysed by statics. This is an approximation that is good when the loading is slow, not a claim that an arbitrary changing load produces exact static equilibrium at every instant. Sudden loads, impact and vibration are outside it.
 - Content: inertia; ΣF = m·a; action and reaction. **Static versus dynamic.** Statics is the special case a = 0 for a body at rest. Impact, vibration and resonance are dynamic effects that TrussLab does not model.
 - TrussLab: N F-X3, F-X4, F-X5.
 - Misconceptions:
@@ -306,7 +344,7 @@ Each unit below gives:
   - describe the normal (contact) force;
   - describe tension in a rope or cable, which can only pull, and compression in a strut;
   - state Hooke's law for a spring, F = k·x, and the meaning of stiffness k (N/m);
-  - state the friction model: static friction F ≤ μ_s·F_N, kinetic friction F = μ_k·F_N.
+  - state the friction model. Static friction is |F_s| ≤ μ_s·F_N: it takes whatever value equilibrium needs, up to its limiting value μ_s·F_N, and acts opposite to the direction in which the surfaces would tend to slide. Once sliding, kinetic friction is F_k = μ_k·F_N, opposite to the relative motion. Static friction is not always equal to μ_s·F_N; it reaches that value only at the point of slipping.
 - Content: real supports have friction; TrussLab's rollers are frictionless idealisations. A spring is the seed of the axial-member model (k = EA/L in B5).
 - TrussLab: N F-X6 (spring), F-X7 (friction ramp).
 - Misconceptions: "friction always equals μN"; "a rope can push"; "stiff means strong".
@@ -351,7 +389,7 @@ Each unit below gives:
 - Misconceptions: "each cable carries half the load"; "a steeper cable carries more".
 - Revisited in: A1, A4.
 
-**M6 Free-body diagrams** · MVP · T4 · Requires: M5, F7
+**M6 Free-body diagrams** · MVP · T4 · Requires: M5 · Recommended: F7
 - Objectives: isolate a body; draw every external force, and only external forces; show forces exerted *on* the body; choose axes; use the third law at cuts.
 - TrussLab: E joint FBD (`fbd`); N M-X6 (FBD builder with objective checking).
 - Misconceptions: "include forces the body exerts on others"; "internal forces appear on an FBD of the whole"; "forgetting support reactions".
@@ -375,7 +413,7 @@ Each unit below gives:
 - Revisited in: A2, A3, A6.
 
 **M10 Centre of gravity and centroid** · Core · T3 · Requires: M8, F6
-- Objectives: locate the centre of gravity of simple and composite bodies; state that a uniform bar's weight acts at its midpoint; show that, for a pin-ended member, placing W/2 at each end is statically equivalent.
+- Objectives: locate the centre of gravity of simple and composite bodies; state that a uniform bar's weight acts at its midpoint; show that, for a pin-ended member, placing F_g/2 at each end is statically equivalent.
 - Content: the justification of TrussLab's self-weight lumping (`model.js` `selfWeightLoads`), and its limit: the member's own bending under its weight is not modelled.
 - TrussLab: N M-X9.
 - Revisited in: D4.
@@ -450,7 +488,7 @@ Each unit below gives:
 
 **S9 Structures in practice: case studies** · Enr · T1 · Requires: S8
 - Objectives: read a real truss bridge, roof or tower as an idealised model, and name what the model leaves out.
-- Content policy: every historical or factual claim cites a source in the content file. Case studies are chosen when written (§14 D12).
+- Content policy: every historical or factual claim cites a source in the content file. Case studies are chosen when written (§14 DEC-12).
 
 ### 4.7 Domain A — Truss analysis by hand
 
@@ -461,6 +499,7 @@ Each unit below gives:
 
 **A2 Support reactions of a determinate truss** · MVP · T4 · Requires: M9, S3, A1
 - Objectives: draw the whole-truss FBD; compute reactions with ΣM about a support, then ΣF_y and ΣF_x; check with the solver.
+- Scope: trusses with three independent restraints (r = 3, `reactionsFrom: 'whole-truss'`). "Determinate" in the title means determinate reactions: a truss with degree 0 but r = 4 (A-frame, cantilever) needs joint equations as well, and a truss with r = 3 and degree > 0 still has whole-truss reactions (§4.12).
 - TrussLab: E solver reactions; N A-X3 (learner computes the reactions before the method of joints; currently they are given).
 - Misconceptions: "reactions always share the load equally"; "the roller takes no horizontal load, so the pin takes none either".
 - Revisited in: A6, K6.
@@ -470,15 +509,20 @@ Each unit below gives:
   - compute m + r − 2j and interpret it (negative: mechanism; zero: just enough if well arranged; positive: indeterminate if stable);
   - explain that the count is necessary, not sufficient;
   - recognise improper supports (all reactions concurrent or parallel);
-  - distinguish external from internal indeterminacy;
+  - distinguish external from internal indeterminacy, knowing that r − 3 counts external redundancy only when the unsupported truss keeps its shape on its own (§4.12, item 6);
   - state that TrussLab decides stability from the rank of the stiffness matrix, not from the count.
 - TrussLab: E determinacy in the result and the solver log, mechanism detection; N A-X5.
 - Misconceptions: "count = 0 guarantees stability" (lesson 1, kept); "an indeterminate truss is unstable".
 - Revisited in: K1, K8.
 
-**A4 The method of joints** · MVP · T4 · Requires: A1, A2
+**A4 The method of joints** · MVP · T4 · Requires: A1, A2 · Recommended: A3 (soft, revision 4: the learner should meet stability and determinacy before the deeper treatment of the method, but the basic method of joints is not locked behind A3)
 - Objectives: choose a joint with at most two unknowns; assume tension; solve; interpret a negative answer as compression; proceed through the truss; check the last joints as verification.
-- TrussLab: E the method-of-joints activity with solver checking; fix E3: when the reactions do not follow from statics (stable, degree > 0 and r > 3: externally indeterminate), say the given reactions come from the stiffness solution.
+- TrussLab: E the method-of-joints activity with solver checking. Fix E3 by saying how the given reactions could be found by hand (§4.12; architecture §2.6). The reactions shown are always the solver's, R = K·u − F:
+  - r = 3: whole-truss equilibrium gives them;
+  - degree 0 with r > 3: statics gives them, with joint equations as well;
+  - degree > 0 with r > 3: only the stiffness solution is guaranteed to give them. Statics alone finds them only if parts of the truss can move relative to each other once the supports are removed (internal hinges, for example a crown hinge), so that free-body diagrams of those parts supply the extra equations. TrussLab does not check that, so it uses the solver's reactions without claiming that a hand solution is impossible.
+  - *MVP scope (revision 4):* A4 states only what `staticDeterminacy` reports for the three cases above (whole-truss equilibrium, statics with joint equations, or the stiffness solution). The explanation of when statics can still find the reactions (internal hinges) belongs to A3's Core extension (roadmap 4.3, §11.4).
+  - Member forces are a separate question from reactions: the method of joints finds every member force only when the degree is 0. With degree > 0 at least one member force depends on compatibility, even when the reactions are known (a square with both diagonals on a pin and a roller: r = 3, degree 1).
 - Misconceptions: "assuming compression for 'obvious' members avoids sign errors" (consistent assumptions avoid them); "the order of joints changes the answer".
 - Revisited in: A6, K6.
 
@@ -513,7 +557,7 @@ Each unit below gives:
 - TrussLab: N B-X1 (virtual tensile test, illustrative curve, labelled as idealised).
 - Misconceptions: "solid objects do not deform until they break".
 
-**B2 Stress** · MVP · T2 · Requires: B1, F1, S4
+**B2 Stress** · MVP · T2 · Requires: B1, F1 · Recommended: S4
 - Objectives: define normal stress σ = N/A (Pa; MPa = N/mm²); explain why stress, not force, governs the material; carry the sign convention (tension positive).
 - Content: a uniform stress over the section away from the ends (Saint-Venant's principle, stated as a precise caveat).
 - TrussLab: E worked calculation "Axial stress σ".
@@ -530,7 +574,7 @@ Each unit below gives:
 - Misconceptions: "a high E means high strength" (stiffness and strength are different properties).
 - Revisited in: B5, K2.
 
-**B5 Axial stiffness and member deformation** · MVP · T5 · Requires: B4, F8
+**B5 Axial stiffness and member deformation** · MVP · T5 · Requires: B4 · Recommended: F8
 - Objectives: derive δ = N·L/(E·A) and k = E·A/L; predict the effect of doubling A, L or E; distinguish material stiffness (E), member stiffness (EA/L) and structural stiffness.
 - TrussLab: E worked calculation "N = (E·A/L)·δ"; N B-X3.
 - Misconceptions: "longer members are stiffer".
@@ -649,7 +693,10 @@ Each unit below gives:
 **K10 Prescribed displacements: support settlement** · Adv · T5 · Requires: K6, K1
 - Objectives:
   - include a settlement as u_s in b_f = F_f − K_fs·u_s;
-  - predict and verify that a settlement causes no member forces in a determinate truss (rigid-body movement), nor in a truss that is only internally indeterminate (r = 3); and that it causes forces when the supports are redundant (r > 3) and the settlement pattern is not itself a rigid-body movement (equal settlement of all supports causes none);
+  - predict and verify, with the reasons in §4.12, that a settlement causes no member forces:
+    - in a determinate truss, which moves as a rigid body (pin and roller) or changes shape without straining a member (the A-frame spreading);
+    - in a stable truss with r = 3, even if it is internally indeterminate.
+  - predict and verify that a settlement causes forces when the supports are externally redundant and the truss cannot follow the settlement without stretching a member. For an internally rigid truss, that means r > 3 and a pattern that is not a rigid-body movement of the whole truss. Equal settlement of all supports, or a small tilt, causes none;
   - measure the settlement along the support's own axes x′, y′.
 - TrussLab: E settlement example, load-case settlements, the "Determinate settlement" engine test; N K-X4.
 - Misconceptions: "a settlement always stresses a structure".
@@ -687,8 +734,8 @@ Each unit below gives:
 
 **D4 Self-weight** · Core · T5 · Requires: F6, M10, D3
 - Objectives:
-  - compute a member's weight W = ρ·A·L·g;
-  - explain the W/2 lumping and its limit;
+  - compute a member's weight F_g = ρ·A·L·g;
+  - explain the lumping of F_g/2 at each end node, and its limit;
   - explain why self-weight changes when sections change (the reason sizing iterates);
   - recognise an *incomplete* self-weight (a material without density) and why TrussLab never guesses a density.
 - TrussLab: E generated self-weight case, incomplete marking.
@@ -707,7 +754,7 @@ Each unit below gives:
   - build a combination F = Σγᵢ·Fᵢ (u_s = Σγᵢ·u_s,ᵢ);
   - explain why factors differ by action type (uncertainty and probability of simultaneous occurrence);
   - give illustrative code forms, clearly labelled as illustrations whose values differ between codes and editions: EN 1990 uses 1.35·G + 1.5·Q for an unfavourable permanent action with a leading variable action; ASCE 7 strength design uses 1.2·D + 1.6·L;
-  - explain favourable permanent actions (a factor below 1) and why a factor of 0 or a negative factor is allowed in TrussLab;
+  - explain that some codes treat a permanent action that *reduces* the governing effect (a favourable action) with its own factor, which may be below 1. Whether and how this applies depends on the particular standard, its edition, the combination and any national provisions, so it is never presented as a universal rule (DEC-13). Explain also why TrussLab accepts any factor the learner enters, including 0 or a negative one: it computes the combination it is given and applies no code rules;
   - explain why each combination is solved directly and the governing value is the worst over combinations, never a sum of safety factors.
 - TrussLab: E combinations, `combinationEnvelope`, health report "All combinations, each solved on its own".
 - Misconceptions: "add up the results of the cases and their SFs"; "the largest factor always governs".
@@ -720,7 +767,10 @@ Each unit below gives:
 - This synthesis unit is required before any design studio.
 
 **D8 Settlements in design** · Adv · T7 · Requires: K10, D6
-- Objectives: include settlement cases in combinations; judge when settlement matters (redundant supports, r > 3, with a non-rigid settlement pattern); relate it to the reference-chord deflection, which ignores rigid-body movement.
+- Objectives:
+  - include settlement cases in combinations;
+  - judge when settlement matters: externally redundant supports and a settlement pattern the truss cannot follow without straining a member (§4.12). For an internally rigid truss, that is r > 3 with a pattern that is not a rigid-body movement;
+  - relate it to the reference-chord deflection, which ignores rigid-body movement.
 
 **D9 Serviceability and deflection limits** · Core · T5 · Requires: B6, D2
 - Objectives:
@@ -757,11 +807,20 @@ Each unit below gives:
 **D13 Optimisation concepts** · Enr · T3 · Requires: D11
 - Objectives: define design variables, objective and constraints; distinguish local and global optima; explain why fully stressed design is not guaranteed optimal; state that TrussLab deliberately does not offer brute-force optimisation (`CLAUDE.md`: not planned).
 
-**D14 Capstone: design a truss** · Adv · T7 · Requires: D7, D9, D10 (D11 recommended)
+**D14 Capstone: design a truss** · Adv · T7 · Requires: D7, D9, D10 · Recommended: D11
 - Objectives: from a brief (span, loads, a deflection limit, a material), produce a stable truss whose members pass every check in every combination, with mass reported, assumptions stated and limitations named.
 - Evaluation: objective criteria only (stable; all SF ≥ target in every state; δ ≤ limit; self-weight complete; combinations defined), plus an unscored reflection (§9.6).
 
-**MVP capstone (end of Phase 3, between A, B and D):** for the Pratt example, compute the reactions by hand, find four chosen member forces by joints and one chord force by sections (A6, if included), check the governing member against yield and buckling, and size it from a catalogue. Each step is checked against the solver.
+**MVP capstone (end of Phase 3, revised in revision 4).** It is not a separate unit: it is the final `apply` section of D10, and it uses only MVP concepts. For the Pratt example (determinate, with no self-weight case), the learner:
+
+1. computes the reactions by hand (A2);
+2. finds four member forces by the method of joints (A4). The four are chosen by the content to include the governing member (determined from the solver result when the content is written), and the learner identifies it among them in step 3;
+3. checks those members against yielding and buckling with B10's factors of safety, and identifies the governing one (B7, B9, B10);
+4. sizes it from a short member catalogue, with the factor of safety of D2 (D10).
+
+Each step is checked against the solver. The sizing step is an item of D10's unit check. The other steps are practice items, so they add practice evidence on their concepts (architecture §9.4).
+
+**Optional extension, not required:** one chord force by the method of sections. A6 is a Core unit (Phase 4), so this step is offered only to learners who have completed A6, is never needed to finish the capstone or D10, and is not assessed in the MVP. *(The first version listed "one chord force by sections (A6, if included)" among the steps; superseded, because the MVP must be solvable with MVP concepts.)*
 
 ### 4.10b Unit count by tier
 
@@ -772,7 +831,7 @@ Each unit below gives:
 | Adv | K8, K9, K10, D8, D11, D12, D14: **7** |
 | Enr | F9, S9, B12, K12, D13: **5** (plus the optional calculus material inside F4 and B8) |
 
-(Units with a split tier, such as A3 or B9, are counted at their lowest tier.)
+Units with a split tier are counted at their earliest tier, which is where they first appear. Their later material is scheduled in full: see the crosswalk in `education-roadmap.md` §11.4 (revision 4). The split-tier units are F8, A3, B7, B9, D2 and D10. F4 and B8 also contain optional enrichment material (calculus), which is not a split tier.
 
 ### 4.11 Integrated mathematics
 
@@ -789,11 +848,55 @@ Each unit below gives:
 | Summation notation Σ | M5 | M9, D6 |
 | Two simultaneous linear equations (substitution, elimination, optional Cramer) | M5 | A4, A6 |
 | 2D cross product (moment from components) | M7 | M9, A6 |
-| Inequalities (friction, capacity ≥ demand) | F8 | D2, D10 |
+| Inequalities (capacity ≥ demand, SF ≥ target) | B10 | D2, D10; friction \|F_s\| ≤ μ_s·F_N in F8's Core extension *(revision 4: moved from F8, whose friction part is Core, to the first MVP unit that uses an inequality)* |
 | Matrices, matrix–vector product, linear systems, singularity, symmetry | K2, K3 | K4–K10 |
 | Integrals (optional: I = ∫y² dA; rates in F4) | B8 (Enr) | — |
 
 There is no standalone mathematics course. When a unit needs a tool, it teaches the tool in context (archetype T3) and the glossary keeps a "maths toolbox" entry for review.
+
+### 4.12 Engineering note: restraints, determinacy and settlement
+
+*Added in revision 3.* These statements are the reference for the following:
+
+- units A3, A4, B12, K1, K10 and D8;
+- experiments S-X5, A-X5 and K-X4;
+- the `staticDeterminacy` function (architecture §2.6).
+
+They describe what TrussLab's solver computes: the Maxwell count, and stability from the rank of K_ff (`fea-core.js`, the boundary-condition and stability steps). Each was checked with probes against `FEA.analyze` (Appendix A.3).
+
+**Assumptions:** a 2D pin-jointed truss; linear elastic; small displacements with equilibrium in the undeformed geometry; two-way (bilateral) restraints; settlements prescribed along fixed support axes x′, y′.
+
+1. **The number of support restraints, r.** `result.determinacy.r` counts the fixed axes of the supports at nodes connected to at least one member:
+   - a pin counts 2;
+   - a roller or an inclined roller counts 1;
+   - a custom support counts 1 or 2.
+
+   r is a count only. It says nothing about whether the restraints are independent or well arranged.
+2. **Independence (rank) of the support constraints.** Restraints whose lines of action are all parallel, or all pass through one point, cannot stop every rigid-body movement, whatever their number. For example, two triangles on three parallel rollers have r = 3 and are a mechanism. TrussLab does not test independence separately: the resulting mechanism appears in the rank of K_ff.
+3. **The count m + r − 2j** (`result.determinacy.degree`):
+   - negative: certainly a mechanism;
+   - zero or positive: stable only if members and restraints are well arranged.
+
+   The count is necessary, not sufficient.
+4. **Structural stability** is decided by the solver from the rank of the reduced stiffness matrix K_ff (pivot tolerance), never from the count. Items 5–7 apply only to a stable truss. An unstable model has no results.
+5. **Overall static determinacy.** For a stable truss, the degree m + r − 2j equals the number of independent *self-stress states*: sets of member forces and reactions that are in equilibrium with no load.
+   - Degree 0 means statically determinate: every reaction and member force follows from equilibrium alone, whatever r is. The A-frame and cantilever examples have r = 4 and degree 0; their reactions need joint equations as well as the three whole-truss equations.
+   - Degree > 0 means at least one member force (or reaction) is fixed only with compatibility.
+6. **External and internal static indeterminacy.** External indeterminacy counts the independent self-stress states that involve reactions. Internal indeterminacy counts those that do not; the two add up to the degree.
+   - If the unsupported truss keeps its shape on its own (*internally rigid*), external indeterminacy is r − 3.
+   - Otherwise it is r − 3 − c, where c is the number of independent ways the unsupported truss can change shape without stretching any member. The two-bar A-frame has c = 1, so with r = 4 its external indeterminacy is 0. So does a three-hinged truss made of two triangulated halves.
+   - A stable truss with r = 3 is never externally indeterminate: three independent reactions in equilibrium with no load must all be zero.
+   - TrussLab reports r and the degree, not c. When r > 3 and the degree is positive, TrussLab therefore cannot say by itself whether the indeterminacy is external or internal.
+7. **Compatibility under prescribed support displacement.** A settlement causes member forces if, and only if, no movement of the truss that leaves every member length unchanged can match it at the restrained axes.
+   - *Physical reason.* If the truss can follow the support movement by moving as a rigid body, or by changing shape without stretching a member, no member strains, so N = (E·A/L)·δ = 0. If it cannot, some members must lengthen or shorten. Their forces, with the reactions, then form a self-stress state. The forces scale with the stiffnesses: halving every E halves them, unlike the load-induced forces of a determinate truss. Changing the members' *relative* stiffness redistributes them.
+   - Consequences:
+     - A determinate truss (degree 0) never takes member force from a settlement. It moves as a rigid body (pin and roller), or it changes shape without strain (the A-frame's feet spreading).
+     - A stable truss with r = 3 never does, even if it is internally indeterminate (a square with both diagonals on a pin and a roller).
+     - A truss with external indeterminacy takes force from a settlement unless the pattern is one it can follow. For an internally rigid truss, the patterns it can follow are exactly the rigid-body movements of the whole truss: a translation plus a small rotation. Under that assumption, "r > 3 and a pattern that is not a rigid-body movement" is exact. For example, on a triangle supported by two pins at the same level, a vertical settlement of one pin is a small rotation and gives no force, while a horizontal movement gives forces. If the pins are at different heights, the movement that is a small rotation is perpendicular to the line joining them, so a purely vertical settlement does give forces.
+     - The simplified criterion fails when the unsupported truss is not internally rigid. A three-hinged truss with one internally redundant half, on two pins (r = 4, degree 1), takes no member force from any settlement.
+   - Equilibrium alone cannot tell these cases apart; compatibility can. This is why settlement is taught after the stiffness method (K10).
+
+The same compatibility argument covers thermal strain (B12): a strain field causes member forces only if it is incompatible with the redundant members and supports, so it never does in a determinate truss.
 
 ---
 
@@ -828,13 +931,17 @@ O2 → F1 → F3 → F5 → F6 → F7 ──────────────
             F3 → M1 → M2 → M3 → M4 ─┬→ M5 → M6 ─┐
                                     └→ M7 ──────┴→ M9
 F7 → F8 → S4 ─┬→ S6 → S7 ─┐
-S1 → S2 → S3 ─┴───────────┴→ A1 → A2 (needs M9) → A3 → A4 → A5
-F8 + S4 → B1 → B2, B3 → B4 → B5 → B7 → B9 → B10 → D2 → D10 → MVP capstone
+S1 → S2 → S3 ─┴───────────┴→ A1 → A2 (needs M9) ─┬→ A4 → A5
+                                         (S6) → A3 ┄┘   (A3 ┄> A4 is soft)
+F8 + S4 → B1 → B2, B3 → B4 ─┬→ B7 ───────┐
+                            └→ B5 → B9 ───┴→ B10 → D2 → D10 → MVP capstone (in D10)
 ```
+
+Solid arrows are hard prerequisites, drawn in the recommended order (§5.3 is authoritative). The dotted arrow ┄> is soft. *(Revision 4: A3 is a soft prerequisite of A4. The recommended order is still A3 before A4, so that stability and determinacy come before the deeper method-of-joints treatment, but A4 does not require A3. The earlier diagram showed A2 → A3 → A4 as a hard chain, which the table below did not contain.)*
 
 ### 5.3 Unit prerequisites (complete)
 
-Hard prerequisites (H) must be met, or tested out, before the unit's assessment counts toward mastery. Soft prerequisites (S) are recommended. Nothing is locked (§10.4).
+Hard prerequisites (H) are what the unit assumes, and the curriculum order respects them. Soft prerequisites (S) are recommended. Nothing is locked: a learner who opens a unit without its hard prerequisites demonstrated gets a reminder, and the unit's evidence still counts fully (§10.4). *(The earlier wording, "must be met before the unit's assessment counts toward mastery", contradicted §10.4 and DEC-08; superseded in revision 4.)* The content lint requires every hard prerequisite of a `ready` unit to be `ready` (roadmap gate 4).
 
 | Unit | Hard | Soft |
 |---|---|---|
@@ -872,7 +979,7 @@ Hard prerequisites (H) must be met, or tested out, before the unit's assessment 
 | A1 | S4, S7, M5 | — |
 | A2 | M9, S3, A1 | — |
 | A3 | S6, A2 | — |
-| A4 | A1, A2 | — |
+| A4 | A1, A2 | A3 |
 | A5 | A4 | — |
 | A6 | A2, M9 | A4 |
 | A7 | A4, A6 | — |
@@ -957,6 +1064,8 @@ The core sequence, used by default:
 → 10 Check (mastery evidence)          → 11 Connect (what it builds on, where it goes next)
 ```
 
+`content-authoring-standard.md` §B turns this into the ten stages that every unit must cover, maps them to the section kinds, and gives the order each archetype uses (revision 4).
+
 ### 6.2 Recurring techniques
 
 | Technique | When to use | Why it works | Implementation needs | Limitations |
@@ -1014,9 +1123,9 @@ Guided mode shows every scaffold: situation pictures, open explanations, full wo
   - **N-logic** = new DOM-free educational logic.
 - Every structural number comes from `FEA.analyze()`. Every non-structural number comes from a tested closed-form function. Animations follow `design-conventions.md` §6 (labelled scales, no travelling loads, reduced-motion fallback).
 - **Priority**: ★★★ MVP, ★★ Core, ★ later or enrichment.
-- **Phones (D6, adopted)**:
+- **Phones (DEC-06, adopted)**:
   - physics experiments (N-sim) and predictions run fully on phones;
-  - structural experiments open in a sandbox (D5) and can be viewed, inspected and predicted on phones;
+  - structural experiments open in a sandbox (DEC-05) and can be viewed, inspected and predicted on phones;
   - their edits are refused there, as for the project (architecture §8.5, I5).
 
 ### 7.2 Physics (Domain F)
@@ -1024,12 +1133,12 @@ Guided mode shows every scaffold: situation pictures, open explanations, full wo
 | ID | Experiment | Objective / concepts | Learner manipulates | Learner observes | Should conclude | Basis | Pri |
 |---|---|---|---|---|---|---|---|
 | F-X1 | Force arrows | F3, F5: force as a vector | Magnitude and direction of up to three forces on a block (static) | Arrow length and angle, the numeric components | A force needs magnitude *and* direction; arrows of equal length in different directions are different forces | N-sim (SVG) | ★★★ |
-| F-X2 | Mass and weight on different worlds | F6 | Mass; the location (Earth, Moon, Mars; g values sourced) | Weight changes, mass does not; a spring scale reading versus a balance reading | Weight is a force, W = m·g; "kg" measures mass | N-sim | ★★★ |
-| F-X3 | Net force and acceleration (cart) | F4, F7: second law | Applied force, friction on/off, mass | Velocity–time line (closed form, a = F_net/m); at F_net = 0 the velocity is constant | F_net = 0 means constant velocity, not necessarily rest; statics is the special case at rest | N-sim (D1 adopted, limited to statics' needs) | ★★ |
+| F-X2 | Mass and weight on different worlds | F6 | Mass; the location (Earth, Moon, Mars; g values sourced) | Weight changes, mass does not; a spring scale reading versus a balance reading | Weight is a force, F_g = m·g; "kg" measures mass | N-sim | ★★★ |
+| F-X3 | Net force and acceleration (cart) | F4, F7: second law | Applied force, friction on/off, mass | Velocity–time line (closed form, a = F_net/m); at F_net = 0 the velocity is constant | F_net = 0 means constant velocity, not necessarily rest; statics is the special case at rest | N-sim (DEC-01 adopted, limited to statics' needs) | ★★ |
 | F-X4 | Book on a table: force pairs | F7: third law | Select which forces act *on the book*; select pair partners | Correct and incorrect pairings, with feedback | Third-law pairs act on different bodies; weight and normal force are not a pair | N-ui (diagram items) | ★★★ |
 | F-X5 | Tug of war at rest | F7: equilibrium | Two or three rope forces | Resultant arrow; "at rest" only when the resultant is zero | Equilibrium = zero net force, with forces still present | N-sim | ★★ |
 | F-X6 | Spring scale | F5, F8: Hooke's law F = k·x | Hanging mass, spring stiffness | Extension proportional to load; slope = k | Stiffness relates force to displacement (seed of EA/L) | N-sim | ★★★ |
-| F-X7 | Friction ramp | F8, M4 | Ramp angle, μ_s | Block slips when tan θ > μ_s; F_N = m·g·cos θ | Friction is a capped reaction, not a fixed force; components matter | N-sim | ★★ |
+| F-X7 | Friction ramp | F8, M4 | Ramp angle, μ_s | The friction needed, \|F_s\| = m·g·sin θ, grows with the angle, while its limit μ_s·F_N = μ_s·m·g·cos θ falls; the block slips when tan θ > μ_s | Static friction is a reaction that adjusts up to a limit (\|F_s\| ≤ μ_s·F_N), not a fixed force; components matter | N-sim | ★★ |
 | F-X8 | Units lab (stage 1 in F1: conversion and area scaling; stage 2 in B2: the stress consequence) | F1, B2 | Enter a section area in mm² or m² | The stress result changes by 10⁶ when the unit is wrong; dimensional check | Unit conversions of squared units are a common, large error | N-sim + E parser | ★★★ |
 
 ### 7.3 Mechanics (Domain M)
@@ -1054,7 +1163,7 @@ Guided mode shows every scaffold: situation pictures, open explanations, full wo
 | S-X2 | Brace the panel | S6, A3 | Add one member to the mechanism example | Stable or still unstable, depending on placement | Where a member goes matters, not only how many | E (lesson 5 challenge) | ★★★ |
 | S-X3 | Pratt vs Howe vs Warren | S8, B9 | Choose two or three types (same span, depth, load, section) | Colours (tension and compression), maximum compression, buckling SF | Diagonal orientation decides which members are in compression; long compression members buckle | E+ (examples exist; N-ui side-by-side view) | ★★ |
 | S-X4 | Truss depth study | S8, A6, D12 | Depth h (parametric Pratt generator) | Chord forces ≈ M/h; mass; deflection | Deeper trusses have smaller chord forces but longer webs | N-logic (parametric model builder) + solver | ★★ |
-| S-X5 | Support configurations | S3, A3, K10 | Pin+roller, pin+pin, roller+roller, inclined roller | Mechanism, determinate, or indeterminate; a settlement then causes forces only with redundant supports (r > 3) and a non-rigid settlement pattern | Number *and* arrangement of restraints matter | E | ★★ |
+| S-X5 | Support configurations (stage 1 with S3 and A3: the configurations; stage 2 with K10: settlement, revision 4) | S3, A3, K10 | Pin+roller, pin+pin, roller+roller, inclined roller | Stage 1: mechanism, determinate, or indeterminate. Stage 2: a settlement then causes forces only with externally redundant supports (so r > 3) and a pattern the truss cannot follow without strain. These conditions are necessary; §4.12 gives the precise condition | Number *and* arrangement of restraints matter | E | ★★ |
 | S-X6 | Walk a load across | A2, A4 | Load position (one node at a time) | A diagonal's force changes sign as the load passes | Member forces depend on load position (influence-line intuition) | E+ (stepper; **no travelling-load animation**, discrete states only) | ★★ |
 | S-X7 | Which members matter? | A5, S6 | Delete a member (undoable) | Mechanism, or stable with redistributed forces | Zero-force members can still be essential for stability | E | ★★★ |
 | S-X8 | Prediction set | S4, A5 | Predict tension/compression/zero | Solver check with explanations | Joint equilibrium governs; symmetry can create zero members | E (+ N-logic for symmetry explanations) | ★★★ |
@@ -1062,7 +1171,7 @@ Guided mode shows every scaffold: situation pictures, open explanations, full wo
 | S-X10 | Roller direction | S3, K9 | Inclined roller angle | Reaction always normal to the rolling surface; it can be negative (pull) | Idealised restraints are two-way; check whether a real support could lift off | E | ★★ |
 | A-X1 | Method of joints | A4 | Answers joint by joint | Solver-checked, sign and size separately | Two equations per joint | E (+ indeterminacy wording fix) | ★★★ |
 | A-X2 | Section cut | A6 | Draw a cut through ≤ 3 members; choose a moment point | Section FBD; three equations; solver check | One member force directly from one moment equation | N-logic + N-ui | ★★ |
-| A-X3 | Reactions first | A2 | Enter the reactions of a determinate truss | Checked against the solver; whole-truss FBD | Whole-truss equilibrium gives reactions (only when determinate) | N-logic (small) + N-ui | ★★★ |
+| A-X3 | Reactions first | A2 | Enter the reactions of a truss with r = 3 (`reactionsFrom: 'whole-truss'`, not `degree === 0`) | Checked against the solver; whole-truss FBD | Whole-truss equilibrium gives the reactions when there are three independent restraints (§4.12) | N-logic (small) + N-ui | ★★★ |
 | A-X4 | Zero-force hunt | A5 | Mark the members expected to be zero, with the rule used | Rule confirmed or refuted | The rules, and their limits | E+ | ★★ |
 | A-X5 | Add a redundant member | A3, K1 | Add a member, then change its A | Forces now depend on A | Indeterminate force distribution depends on stiffness | E+ | ★★ |
 
@@ -1084,9 +1193,9 @@ Guided mode shows every scaffold: situation pictures, open explanations, full wo
 | K-X1 | Three-bar redistribution | K1 | A of the middle bar | Force shares change with stiffness | Compatibility decides indeterminate forces | E+ | ★★ |
 | K-X2 | Spring chain | K2, K5 | Number and stiffness of springs (collinear bars, transverse DOFs restrained by custom supports) | Assembled K; displacement | Assembly = adding contributions | E+ (real solver) | ★★ |
 | K-X3 | Reproduce an entry of K | K5 | Compute K[i,j] by hand, then click it | Contributions listed (`entryContributions`) | Each entry is a sum of member terms | E+ | ★★ |
-| K-X4 | Settlement: determinate vs indeterminate | K10, D8 | A settlement value; add or remove a redundant support | Zero forces (determinate) vs forces (redundant supports) | A settlement loads a truss only through redundant supports, and not when all supports move as a rigid body | E | ★★ |
+| K-X4 | Settlement: determinate vs indeterminate | K10, D8 | A settlement value; add or remove a redundant support | Zero forces (determinate) vs forces (externally redundant supports, with a pattern the truss cannot follow, such as the settlement example's middle support); plus one redundant case with a compatible pattern (a tilt) that gives no force | A settlement loads a truss only through externally redundant supports, and only when the truss cannot follow it without strain (§4.12) | E | ★★ |
 | D-X1 | Load-case builder | D3, D4 | Cases: imposed loads, self-weight | Different force patterns per case | Cases are analysed separately | E | ★★ |
-| D-X2 | λ explorer | D5 | λ | Linear scaling; λ = 1/SF_min brings the critical member to SF = 1 | λ is an exploratory multiplier; SF equals the first-member capacity multiplier only in this linear ideal model | E+ | ★★ |
+| D-X2 | λ explorer | D5 | λ | Linear scaling; SF(λ) = SF(1)/λ, so λ = SF_min (the smallest SF at λ = 1, equal to 1/utilisation_max) brings the critical member to SF = 1 *(revision 4: corrected from "λ = 1/SF_min")* | λ is an exploratory multiplier; SF equals the first-member capacity multiplier only in this linear ideal model | E+ | ★★ |
 | D-X3 | Double counting | D7 | γ in the combination; target SF | The same member passes or fails depending on how safety is applied | Apply safety once, consistently | E+ (guided) | ★★ |
 | D-X4 | Deflection criterion | D9 | Chord nodes, checked nodes, limit | Reference chord, δ vs allowable; a settlement that tilts the truss gives δ = 0 | Deflection is deformation relative to the chord, not total movement | E | ★★ |
 | D-X5 | Sizing studio | D10, D11 | Families per group | Iterations, the "why these sections" report, mass before and after | Fully stressed design is iterative and heuristic | E | ★★ |
@@ -1168,7 +1277,7 @@ These show the required precision and layering. The final wording is content wor
 - *Formal:* the scalar multiplying every action of the analysed load case or combination, λ·Σγᵢ·Fᵢ (and λ·Σγᵢ·u_s,ᵢ). Because the model is linear, all responses scale by λ.
 - *Contrasts with:* combination factor γ, code load factor, factor of safety.
 - *Misconceptions:* λ is a safety factor; λ is the code's load factor.
-- *In TrussLab:* the context-bar λ, currently labelled "load factor". The rename to "load multiplier (λ)" is adopted (D9) and scheduled in roadmap milestone 1.3; internal identifiers such as `loadFactor` stay. Introduced in D5.
+- *In TrussLab:* the context-bar λ, currently labelled "load factor". The rename to "load multiplier (λ)" is adopted (DEC-09) and scheduled in roadmap milestone 1.3; internal identifiers such as `loadFactor` stay. Introduced in D5.
 
 **Combination factor γ** (`combination-factor`)
 - *Plain:* the number a load case is multiplied by when it is combined with others.
@@ -1234,6 +1343,8 @@ TrussLab's existing symbols collide with physics conventions. The policy below k
 | L | Length; loads (L in ASCE "L = live load") | L is length; live load is "Q" or "imposed load" in teaching text, with codes' own letters only inside the illustrative combination formulas |
 | δ | Change of length (member); deflection (chord measure) | Both are "δ" in TrussLab; say "change of length δ" and "chord deflection δ" explicitly |
 | E | Young's modulus; energy | Energy written U (strain energy) or W (work) |
+| W, F_g | Work; weight (gravitational force) | *Revision 4.* W means **work** only (F9, K12). Weight is written **F_g = m·g**, and a member's self-weight F_g = ρ·A·L·g, with F_g/2 lumped at each end node (F6, M10, D4). Code-facing project documents (the engineering-rules skill, the README, comments) keep their existing W for the self-weight; learner-facing content uses F_g, and D4 names the correspondence once |
+| F_s, F_k, F_N | Static friction; kinetic friction; normal force | *Revision 4.* \|F_s\| ≤ μ_s·F_N (static friction adjusts to what equilibrium needs, up to its limit); F_k = μ_k·F_N (sliding) |
 
 ---
 
@@ -1271,7 +1382,7 @@ Within a unit, items progress through four levels:
 3. **Multi-step** (two or more concepts, chosen by the learner).
 4. **Transfer** (a new context, a model task or a scenario).
 
-Across the course, the share of transfer and interleaved items grows. A unit's mastery evidence requires level 3, or level 4 where the unit has a model task.
+Across the course, the share of transfer and interleaved items grows. A unit's demonstration requires at least one correct item at the required level: level 3, or the concept's highest objective level if that is lower (architecture §9.5). Level-4 items and model tasks add evidence but are not required, so that every check stays completable on a phone (SP7). *(Revision 4: the earlier "or level 4 where the unit has a model task" contradicted SP7 and the architecture; superseded.)*
 
 ### 9.4 Assessment per unit (minimum)
 
@@ -1304,18 +1415,38 @@ Mastery is tracked per **concept** (about 150 concepts across the 76 units: each
 | Not started | — | — |
 | Introduced | The learner has opened the unit section that teaches the concept | Viewing only; no claim of understanding |
 | Practised | At least 3 attempted items on the concept (any result) | Shows engagement |
-| Demonstrated | The unit check is passed: at least 80 % correct on the concept's items, including at least one level-3 or level-4 item, answered without the last-level hint, on the **first submission** of each item | Evidence of understanding at one point in time |
-| Mastered | Demonstrated, **and** later evidence: a correct spaced-review item at least 3 days after demonstration, or correct use in a dependent unit's assessment | Evidence of retention and transfer |
-| Needs reinforcement | A mastered or demonstrated concept fails two review or dependent items, or the learner selects a wrong option tagged with its misconception | A flag added on top of the state; cleared by new correct evidence |
+| Demonstrated | In **one completed sitting** of the unit check (or a test-out) of the unit that teaches the concept: at least 80 % of the concept's items correct on their **first submission** without the last-level hint, including at least one correct item at the required level (level 3, or lower when the concept's objectives are lower). Sittings are never combined (architecture §9.4.1) | Evidence of understanding at one point in time |
+| Mastered | Demonstrated, **and** later evidence at least 3 days after demonstration: a correct spaced-review item, or a correct item of a later unit's check that genuinely requires the concept (dependent evidence, §10.2) | Evidence of retention and transfer |
+| Needs reinforcement | A mastered or demonstrated concept fails two review or dependent items in a row, or the learner selects a wrong option tagged with one of its misconceptions | An informational flag on top of the state, not a penalty: the concept appears in review. Cleared by two consecutive correct review or dependent items |
 
-A **unit is complete** when all the concepts it teaches are demonstrated. "Mark as complete" (E4) is replaced by this rule. A learner can still *skip* a unit or *test out* of it (§10.5), which is recorded as such and never as "complete".
+A **unit is complete** when all the concepts it teaches (its base part) are demonstrated. The later-tier part of a split-tier unit never reopens or blocks completion (§4.10b). "Mark as complete" (E4) is replaced by this rule. A learner can still *skip* a unit or *test out* of it (§10.5), which is recorded as such and never as "complete". Nothing later is locked behind mastery (§10.4).
 
-Evidence-based completion is adopted (D8). The thresholds (80 %, 3 items, at least one item of level 3, review after 1, 3, 7 and 21 days) are adopted as **provisional** (D10). They are configurable in `TrussAssessment.DEFAULT_CONFIG` and to be revisited after the novice pilot (roadmap 7.2). The 3-day delay before mastery was not separately decided and is provisional with them. They are starting values to be tuned by piloting. Their purpose is to make "complete" mean "has shown it". They are not grades.
+**Required level for completion (revision 3, made explicit).**
+
+- Unit completion requires *demonstrated* for every concept the unit teaches. It does not require *mastered*: mastery needs later evidence and is shown separately, per concept.
+- Mastery is never computed per unit or per lesson.
+
+**Three things that are kept apart (revision 3):**
+
+1. *Legacy lesson completion*: a lesson L1–L6 marked complete in version 1, or passed in its v2-era form (§11.7).
+2. *Evidence of practice*: attempts recorded on a concept.
+3. *Demonstration and mastery of a concept*, by the rules above.
+
+The first two never produce the third. A completed legacy lesson makes the concepts it covers *introduced*. An old quiz answer, a passed legacy challenge and a prediction are practice evidence only, and only on the concepts the item or challenge actually tests (architecture §9.4). Demonstration comes only from a sitting of the unit check of the unit that teaches the concept, or from a test-out. Mastery comes only from later review or dependent-unit items.
+
+Evidence-based completion is adopted (DEC-08). The thresholds (80 %, 3 items, at least one item of level 3, review after 1, 3, 7 and 21 days) are adopted as **provisional** (DEC-10). They are configurable in `TrussAssessment.DEFAULT_CONFIG` and to be revisited after the novice pilot (roadmap 7.2). The 3-day delay before mastery was not separately decided and is provisional with them. They are starting values to be tuned by piloting. Their purpose is to make "complete" mean "has shown it". They are not grades.
 
 ### 10.2 Evidence and attribution
 
-- Every item is tagged with the concepts it assesses (primary) and the prerequisite concepts it uses (secondary).
-- A wrong answer with a recognised error signature or misconception option is attributed to the matching concept (for example "sin/cos swap" → `trig-ratios`). An unrecognised error is attributed to the primary concept only.
+- **Sittings.** A unit check, a test-out and a legacy lesson check are each taken as a *sitting*: one assessment event with a fixed set of items, a stable identifier and one counted (first) submission per item. Only a completed sitting is evaluated, and attempts from different sittings are never combined to reach a threshold. Starting a new sitting of the same unit abandons the open one, whose answers remain practice. The exact rules are in architecture §9.4.1.
+- **Primary and prerequisite concepts.** Every item is tagged with the concepts it tests (`concepts`, primary) and the prerequisite concepts it genuinely requires (`uses`). A concept only mentioned in the wording is not tagged and receives nothing.
+- **Dependent evidence.** When a later unit's check item that *uses* an earlier concept is answered correctly, first time and without the final hint, in a completed sitting, it is positive evidence about that earlier concept. Three effects are kept apart:
+  1. it never makes a concept *demonstrated*; only the teaching unit's own check or test-out can;
+  2. on a concept already demonstrated, it reinforces it (for example, it helps clear *needs reinforcement*);
+  3. at least 3 days after demonstration, it is enough to make the concept *mastered*.
+
+  Exact rules: architecture §9.4.3.
+- **Errors.** A wrong answer with a recognised error signature or misconception option is attributed to the matching concept (for example "sin/cos swap" → `trig-ratios`). An unrecognised error is attributed to the primary concepts only.
 - The evidence log keeps the last N attempts per concept (a bounded size, §11.5), not a full history.
 
 ### 10.3 Spaced review
@@ -1328,8 +1459,8 @@ Nothing is locked. Opening a unit whose hard prerequisites are not demonstrated 
 
 ### 10.5 Placement and test-out
 
-- **O2** has a placement check. Experienced learners can test out of F and M units by passing their unit checks directly; this records "tested out" (equivalent to demonstrated).
-- The Technical mode default for engineers can start the course map at A or K, with F/M marked "not assessed" rather than "complete".
+- **O2** has a placement check. Experienced learners can test out of units (most usefully F and M) by passing a test-out sitting directly. If every concept of the unit is demonstrated in that one sitting, the unit is recorded as "tested out" (equivalent to demonstrated). A test-out that does not demonstrate every concept leaves the unit's status unchanged; the concepts it did demonstrate count, and the learner takes the unit normally (architecture §9.4.1).
+- An engineer who chooses Technical mode (Guided stays the default for everyone, DEC-14) can start the course map at A or K, with F/M marked "not assessed" rather than "complete".
 
 ### 10.6 Course map
 
@@ -1352,7 +1483,7 @@ The Learn home presents the domains as a map: units with their state (not starte
 | Existing piece | Role in the new curriculum |
 |---|---|
 | `TrussEducation` (`education.js`) | Unchanged API; reused by A1, A4, A5, B5, B6, B10, K4–K7. Extended (additively) with: section-cut analysis (A-X2), reaction-entry checking (A-X3), richer zero-force explanation types (symmetry, loading), FBD validation for the builder (M-X6) |
-| `TrussLessons` (`lessons.js`) | `evaluateChallenge` and `checkAnswer` remain; lesson objects evolve into the unit schema (§11.3); progress v1 functions remain to *read* old progress for migration |
+| `TrussLessons` (`lessons.js`) | `evaluateChallenge` and `checkAnswer` remain. The six lesson objects stay unchanged in `TrussLessons.LESSONS` and are **not** converted into the new unit schema: `lessons.js` registers a separate legacy record for each in `TrussCurriculum` (§11.7; SP3). It also gains progress v2 storage (SP2). The progress v1 functions remain to *read* old progress for migration. *(The first version said that the lesson objects "evolve into the unit schema"; superseded.)* |
 | `TrussDesign` (`design.js`) | Used by D2, D6–D11, D14; no change needed |
 | `TrussModel` (`model.js`) | Example models reused as experiment models; `toAnalysisInput` is the only bridge to the solver |
 | Solver Explorer | The backbone of K4–K7, with a "unit-aware" entry point that opens at a stage |
@@ -1366,27 +1497,31 @@ Keep it to the smallest set of registries and modules that the curriculum needs.
 | Concern | Form | Proposed home | DOM-free |
 |---|---|---|---|
 | Curriculum structure: domains, units, concepts, prerequisites, tiers, archetypes | Data registry plus pure functions (validate the graph, recommend the next unit, list prerequisites) | `curriculum.js` → global `TrussCurriculum` | yes |
-| Lesson content: text blocks, worked-example functions, activity links, misconception refutations | Data registry, one entry per unit, the existing lesson object extended | One content file per domain (D3, adopted); proposed location `content/*.js` (SP1) | yes |
+| Lesson content: text blocks, worked-example functions, activity links, misconception refutations | Data registry of new unit records (architecture §4.2), one entry per unit. The existing lesson objects are not extended; they remain legacy units (§11.7) | One content file per domain (DEC-03, adopted), in `content/*.js` (SP1, approved) | yes |
 | Glossary and equation cards | Data registry plus lookup and linking helpers (return structured tokens; the page renders them) | `glossary.js` → global `TrussGlossary` | yes |
 | Interactive activity logic (non-structural) | Closed-form models: vectors, levers, friction ramp, spring, kinematics (if approved), buckling curve, centre of gravity, idealised stress–strain | `physics.js` → global `TrussPhysics` | yes |
 | Structural activity logic | Additions to `TrussEducation` (section cut, reactions check, symmetry explanation), plus a small parametric model builder for S-X4 | `education.js` | yes |
 | Assessment | Item schema, answer checking (tolerance, sign, unit and error signatures), seeded generators, attribution | `assessment.js` → global `TrussAssessment` | yes |
 | Learning progress and mastery | Progress v2 schema, migration from v1, mastery state transitions, review schedule (with injected `now` and `Storage`) | Mastery rules in `assessment.js`; v2 storage and the v1 merge in `lessons.js` (SP2) | yes |
-| UI | Course map, unit view, experiment views (SVG), glossary popovers | `script.js` §19, or a new page-facing `learn-ui.js` for the new curriculum shell only (D4, outstanding; architecture §2.8) | no |
-| Experiment sandbox (D5) | Context manager that swaps the page's per-context state | `script.js` §4 (architecture §8) | no |
+| UI | Course map, unit view, experiment views (SVG), glossary popovers | `script.js` §19, or a new page-facing `learn-ui.js` for the new curriculum shell only (DEC-04, outstanding; architecture §2.8) | no |
+| Experiment sandbox (DEC-05) | Context manager that swaps the page's per-context state | `script.js` §4 (architecture §8) | no |
 
-Script order (revised in Phase 0; architecture §3.1): `fea-core.js`, `model.js`, `education.js`, `design.js`, `physics.js`, `curriculum.js`, the eight content files, `glossary.js`, `assessment.js`, `lessons.js`, (`learn-ui.js` if D4 option C is approved), `script.js`.
+Script order (revised in Phase 0; architecture §3.1): `fea-core.js`, `model.js`, `education.js`, `design.js`, `physics.js`, `curriculum.js`, the eight content files, `glossary.js`, `assessment.js`, `lessons.js`, (`learn-ui.js` if DEC-04 option C is approved), `script.js`.
 
 The first version listed `glossary.js` before `curriculum.js` and the content files after `assessment.js`. That order would have loaded consumers before the registry they read, so it was corrected. New globals and files need maintainer approval under `trusslab-architecture` (SP1).
 
 ### 11.4 Experiments: rendering and model ownership
 
 - **Physics simulations** render as inline SVG from a DOM-free scene description, like the existing free-body diagram. No second canvas engine.
-- **Structural experiments run in an isolated sandbox by default (D5, adopted).**
+- **Structural experiments run in an isolated sandbox by default (DEC-05, adopted).**
   - The learner's project is never modified by an experiment.
   - The sandbox reuses the existing canvas, Inspector, tools and `FEA.analyze()` by swapping the page's per-context state (model, results, view, selection, undo history, λ and target SF). The smoke adapter's `capture()`/`restore()` (`script.js:3096-3235`) already performs such a swap.
   - Persistence always reads the project.
   - Reset rebuilds the experiment.
+  - Lifecycle (SP5 as clarified in revision 3; architecture §8.4):
+    - reopening an experiment in the same page session resumes it, and says so;
+    - after a page reload, every experiment starts fresh;
+    - leaving Learn always brings the project back, and returning to Learn does not reinstall an experiment by itself.
   - "Open in Analyze" copies the sandbox model into the project as one undoable edit.
   - Side-by-side comparisons solve several sandbox models and draw small SVG thumbnails.
 
@@ -1397,18 +1532,20 @@ The first version listed `glossary.js` before `curriculum.js` and the content fi
 
 ### 11.5 Progress storage version 2
 
-- **Use a new key**, `trusslab.learn.v2` (smoke mode: `trusslab.smoke-test.learn.v2`). Adopted (D7). Migration is a repeatable, additive merge of v1 facts; v1 is never written or deleted; unreadable v2 text gets numbered backups; a newer format is never overwritten (`educational-architecture.md` §10). The current reader treats any `version !== 1` as unreadable and overwrites it after a single backup (`lessons.js:316-345`), so writing version 2 under the v1 key would let an older copy destroy it. Leave `trusslab.learn.v1` untouched after migration: an older copy keeps working with its own data, and nothing is deleted.
+- **Use a new key**, `trusslab.learn.v2` (smoke mode: `trusslab.smoke-test.learn.v2`). Adopted (DEC-07). Migration is a repeatable, additive merge of v1 facts; v1 is never written or deleted; unreadable v2 text gets numbered backups; a newer format is never overwritten (`educational-architecture.md` §10). The current reader treats any `version !== 1` as unreadable and overwrites it after a single backup (`lessons.js:316-345`), so writing version 2 under the v1 key would let an older copy destroy it. Leave `trusslab.learn.v1` untouched after migration: an older copy keeps working with its own data, and nothing is deleted. *Transition window (revision 3; resolved in revision 4):* until milestone 2.6 moves lesson evidence to v2, the unchanged lesson UI keeps writing v1 exactly as today. This is consistent with DEC-07 as ruled: no v2 data is written under the v1 key, and the v1 key is neither deleted nor repurposed. DEC-07's "untouched" applies to all v2 code from 2.5, and to all code from 2.6 on. It needs no further decision.
 - **Migration from v1:**
   - completed lessons → their mapped concepts marked *introduced* (not demonstrated: v1 completion was self-declared);
-  - passed challenges → evidence for their concepts;
-  - correct quiz exercises → *practised* evidence.
-- **Size bound:** concept states plus the last N attempts per concept (for example N = 8) plus the review schedule. The first estimate, "well under 100 KB", was revised in Phase 0 to about 140 KB at full use, with a test limit of 200 KB (architecture §10.2). Old evidence is trimmed deterministically.
-- **The same safety rules as today:** no write after a failed read; unreadable text backed up with numbered backups, as for sessions (adopted, D7); verified write.
-- **Reset and export:** "reset my progress" (with confirmation and an undo window) and "export progress" as a file. **D11 remains outstanding.** Phase 0 evaluated export, import, reset and recovery together, with their privacy implications, and recommends approving all four as one later milestone (architecture §10.5; roadmap C1).
+  - passed challenges → *practice* evidence, only on the concepts the challenge's criteria test (for example, the 50 MPa challenge tests axial stress, not strain or Hooke's law);
+  - correct quiz exercises → *practice* evidence on the item's tagged concepts. A v1 quiz answer never counts towards demonstration or mastery: it was recorded after unlimited retries (E5).
+
+  *(Revision 3: "evidence for their concepts" was made precise.)*
+- **Size bound:** concept states plus the last N attempts per concept (for example N = 8) plus the review schedule. The first estimate, "well under 100 KB", was revised in Phase 0 to about 140 KB at full use with a test limit of 200 KB, and in revision 4 (with the sitting records, after the review) to about 340 KB with a test limit of 512 KB (architecture §10.2). Old evidence is trimmed deterministically.
+- **The same safety rules as today:** no write after a failed read; unreadable text backed up with numbered backups, as for sessions (adopted, DEC-07); verified write.
+- **Reset and export:** "reset my progress" (with confirmation and an undo window) and "export progress" as a file. **DEC-11 remains outstanding.** Phase 0 evaluated export, import, reset and recovery together, with their privacy implications, and recommends approving all four as one later milestone (architecture §10.5; roadmap C1).
 
 ### 11.6 Phone view-only mode
 
-**Adopted (D6).**
+**Adopted (DEC-06).**
 
 - **Allowed on phones** (none of these edits a model):
   - reading lessons;
@@ -1419,24 +1556,52 @@ The first version listed `glossary.js` before `curriculum.js` and the content fi
   - recording progress;
   - review.
 - **Refused:** structural editing of the learner's project, as before. Sandbox experiments do not bypass that protection; their structural edits are refused on phones too, while viewing and predicting stay available.
-- **Proposed (SP7):** every unit check has a non-editing route, so phone learners can complete units.
+- **Approved (SP7):** every unit check has a non-editing route, so phone learners can complete units. Model tasks add evidence, but are never the only route to completion.
+- **Approved (SP11):** an experiment may declare parameter controls: a bounded list or range, such as the bar angles of M-X5, the loaded node of M-X8 or the material of B-X2. These controls rebuild the sandbox model from the experiment's own definition. They are treated as exploration, like opening an example (which phones may already do), not as structural editing, so they work on phones. Free editing stays refused on phones:
+  - drawing tools;
+  - Inspector fields;
+  - dragging;
+  - applying a Design proposal.
+
+  *Fallback:* if a milestone cannot implement parameter controls safely, phone learners see each structural experiment in its initial state, inspect it and predict, while the unit checks remain completable through SP7.
+- **Checked in revision 3 against the 37 MVP units and the ★★★ experiments.**
+  - Every structural step that edits a model has a non-editing route on phones. These steps are: S-X2, S-X7, the lesson 4 challenge reused in D10, and the sizing step of the MVP capstone.
+  - The route is either an item checked against the same solver result, or a parameter control (SP11).
+  - The route for each is listed in architecture §11.6.
 
 *(First-version text: "Learn simulations that do not change the model … should be allowed on phones. Structural experiments that edit the model remain refused by `refuseViewOnly()`. Whether answering items and progress writes count as edits is a decision. The recommendation is that they do not.")*
 
 ### 11.7 Mapping of the existing six lessons
 
-| Existing lesson | Becomes / feeds | Notes |
-|---|---|---|
-| 1 Understanding trusses | S6, S7, A3 (count) | Content split; the Warren worked example moves to A3 |
-| 2 Tension and compression | S4, A5 | Prediction activity → S-X8; challenge "predict-all" kept |
-| 3 Supports and reactions | S3, A2 | Fix E2; ΣM = 0 now has M7 and M9 behind it |
-| 4 Stress, strain and deformation | B2–B5 | Hooke check kept; quiz caveat E7; challenge → D10 MVP |
-| 5 Stability and buckling | S6/K8 (mechanisms), B9 (buckling) | Split by concept; challenge "fix-mechanism" → S-X2 |
-| 6 The Direct Stiffness Method | K2–K6 | Explorer-centred; extended with 1D springs first |
+*Revision 4: the lesson objects stay unchanged in `TrussLessons.LESSONS` and are registered as legacy units (below). The table says which new units teach their content; nothing is converted into the new schema.*
+
+| Existing lesson (legacy unit) | New curriculum coverage | Retired when (`coversWith`) | Notes |
+|---|---|---|---|
+| 1 Understanding trusses (L1) | S6, S7, A3 | S6, S7, A3 ready (3.6) | The Warren worked example's ideas reappear in A3 (count) |
+| 2 Tension and compression (L2) | S4, A5 | S4, A5 ready (3.6) | Prediction activity → S-X8; challenge "predict-all" kept as an alias |
+| 3 Supports and reactions (L3) | S3, A2 | S3, A2 ready (3.6) | Fix E2; ΣM = 0 now has M7 and M9 behind it |
+| 4 Stress, strain and deformation (L4) | B2–B5 | B2, B3, B4, B5 ready (3.7) | Hooke check kept; quiz caveat E7; challenge idea reused in D10 (MVP part) |
+| 5 Stability and buckling (L5) | S6, K8, B9 | S6, B9 ready (3.8) | Its two concepts, mechanism and buckling, are taught by S6 and B9. K8 deepens the mechanism material later (Phase 5), so it is coverage, not a retirement condition. Challenge "fix-mechanism" → S-X2 |
+| 6 The Direct Stiffness Method (L6) | K2–K6 | K2–K6 ready (5.2) | Explorer-centred; extended with 1D springs first |
 
 Existing challenge ids and exercise ids are kept as aliases, so migrated progress and the lesson 2 challenge (`predict:pratt`) still resolve. Lesson wording in the smoke-test contract is updated in the same change that alters it.
 
-**Transition (SP3, proposed in Phase 0):** during Phase 2 the six lessons are registered unchanged as legacy units **L1–L6**, so they keep working inside the course map with evidence-based completion. Each is retired, keeping its ID, aliases and the learner's evidence, only when ready new units teach all its concepts. Retirement milestones: L1–L3 at 3.6, L4 at 3.7, L5 at 3.8, L6 at 5.2 (`education-roadmap.md` §11.3). The existing test that pins six lessons (`test/lessons.test.js:51`) stays valid until a retirement milestone changes it on purpose.
+**Transition (SP3, approved):** during Phase 2 the six lessons are registered unchanged as legacy units **L1–L6**, so they keep working inside the course map with evidence-based completion. The lessons stay in `TrussLessons.LESSONS`; `lessons.js` registers a separate legacy record per lesson in `TrussCurriculum` (architecture §4.2); new units live in their own domain content files. Each is retired, keeping its ID, aliases and the learner's evidence, only when ready new units teach all its concepts. Retirement milestones: L1–L3 at 3.6, L4 at 3.7, L5 at 3.8, L6 at 5.2 (`education-roadmap.md` §11.3). The existing test that pins six lessons (`test/lessons.test.js:51`) stays valid until a retirement milestone changes it on purpose.
+
+**Legacy evidence rules (revision 3, confirmed in revision 4; architecture §9.4, §9.7, §10.4):**
+
+- A legacy unit teaches no concept of its own. Its `covers` list names the concepts of its content, and `coversWith` names the new units that take over. `covers` is never used to attribute *evidence*. Its one permitted use is to mark those concepts *introduced* when the lesson is complete or self-declared complete. *Introduced* is not evidence (§10.1).
+- Each legacy quiz item and challenge is tagged, in milestone 2.6, only with the concepts it actually tests, and the tags are checked in that milestone's engineering review. For example:
+  - `stress-limit` tests axial stress (and single-member sizing);
+  - `predict-all` tests tension and compression;
+  - `stable-truss`, `three-restraints` and `fix-mechanism` test stability and triangulation.
+- Legacy attempts are practice evidence. They count towards *practised*, and never towards *demonstrated* or *mastered*.
+- A legacy unit's own status (`complete` or `completed-v1`) is a fact about the lesson, not about concept mastery.
+- Retiring a legacy unit removes nothing:
+  - its status, aliases and attempts stay in progress;
+  - the concepts it covered keep their practice evidence, which the replacing units show ("practised in Lesson 4");
+  - the replacing units still ask for their own check before a concept becomes demonstrated: legacy evidence is never transferred into demonstrated or mastered status.
+- Legacy challenges are optional additional practice. They are never a completion condition, because most of them need structural editing that phones refuse (SP7).
 
 ### 11.8 Testing requirements for the future implementation
 
@@ -1448,22 +1613,22 @@ Existing challenge ids and exercise ids are kept as aliases, so migrated progres
   - every assessment item has a valid key, concept tags and a tested answer function;
   - every worked-example function returns values on its model.
 - **Physics module:** closed-form tests for each simulation function (including dimension checks), plus one cross-check against `FEA.analyze` wherever a structural equivalent exists (the B-X4 buckling curve against a one-member solve).
-- **Assessment:** tolerance, sign and error-signature tests; seeded generator determinism; mastery state transitions; review schedule with injected time; progress v2 migration and failure simulation (as `lessons.test.js` does today).
+- **Assessment:** tolerance, sign and error-signature tests; seeded generator determinism; assessment sittings and dependent evidence (architecture §9.4); mastery state transitions; review schedule with injected time; progress v2 migration and failure simulation (as `lessons.test.js` does today).
 - **Browser:** smoke scenarios for the course map, a unit, a physics simulation, the prediction gate and the progress write, on smoke-test keys only.
 
 ### 11.9 Conflicts with current constraints (status after Phase 0 at the end of the table)
 
 | # | Educational objective | Conflict | Proposed handling |
 |---|---|---|---|
-| C1 | F4/F7 motion experiments (F-X3) | `CLAUDE.md` lists "dynamics" as not planned | Keep to a closed-form constant-acceleration demonstration that serves statics, or drop F-X3 and teach F4 with diagrams only. **Maintainer decision D1** |
+| C1 | F4/F7 motion experiments (F-X3) | `CLAUDE.md` lists "dynamics" as not planned | Keep to a closed-form constant-acceleration demonstration that serves statics, or drop F-X3 and teach F4 with diagrams only. **Maintainer decision DEC-01** |
 | C2 | Mastery display | "Gamification: not planned" | Informational states only; no points, streaks or badges |
 | C3 | Explanation exercises | "Automated grading of written reasoning: not planned" | Explain-then-compare, unscored |
 | C4 | S5 beams, frames, arches, cables | "Beam or frame elements: not planned" | Conceptual and closed-form only; never a bending analysis in the solver; S-X9 as an enrichment simulation |
-| C5 | Many new UI views | `script.js` already holds 4,454 lines; the architecture skill allows extraction only along real boundaries when a milestone calls for it | Decide whether the education milestone extracts the Learn UI into `learn-ui.js` (D4) |
-| C6 | Experiments on phones | View-only mode refuses edits | Allow non-editing Learn interactions (D6) |
+| C5 | Many new UI views | `script.js` already holds 4,454 lines; the architecture skill allows extraction only along real boundaries when a milestone calls for it | Decide whether the education milestone extracts the Learn UI into `learn-ui.js` (DEC-04) |
+| C6 | Experiments on phones | View-only mode refuses edits | Allow non-editing Learn interactions (DEC-06) |
 | C7 | Progress v2 | The v1 reader would destroy v2 data under the same key | New key (§11.5) |
-| C8 | Non-structural numbers | The rule "the solver is the single source of truth" is stated for structural results | Extend the rule explicitly: non-structural numbers come from tested closed forms in `TrussPhysics` (D2) |
-| C9 | λ terminology | UI and README label λ "load factor" | Rename to "load multiplier" in UI and docs, or keep and explain (D9; smoke-contract impact to be checked) |
+| C8 | Non-structural numbers | The rule "the solver is the single source of truth" is stated for structural results | Extend the rule explicitly: non-structural numbers come from tested closed forms in `TrussPhysics` (DEC-02) |
+| C9 | λ terminology | UI and README label λ "load factor" | Rename to "load multiplier" in UI and docs, or keep and explain (DEC-09; smoke-contract impact to be checked) |
 | C10 | Load-path teaching | No travelling-load animations | Discrete states (S-X6 stepper) only |
 | C11 | Experiment models | EXAMPLES feeds the File menu and baseline tests | A separate experiment-model registry |
 
@@ -1471,14 +1636,14 @@ Existing challenge ids and exercise ids are kept as aliases, so migrated progres
 
 | Conflict | Status |
 |---|---|
-| C1 | Resolved by D1 (adopted, with its limits) |
-| C2, C3 | The rules stand; D8 confirms no gamification |
+| C1 | Resolved by DEC-01 (adopted, with its limits) |
+| C2, C3 | The rules stand; DEC-08 confirms no gamification |
 | C4 | Stands: conceptual treatment only |
-| C5 | **Outstanding (D4)** |
-| C6 | Resolved by D6 |
-| C7 | Resolved by D7 |
-| C8 | Resolved by D2 |
-| C9 | Resolved by D9 (roadmap 1.3) |
+| C5 | **Outstanding (DEC-04)**; the existing `script.js` §19 (option A) is the approved fallback, so nothing waits for it |
+| C6 | Resolved by DEC-06 |
+| C7 | Resolved by DEC-07 |
+| C8 | Resolved by DEC-02 |
+| C9 | Resolved by DEC-09 (roadmap 1.3) |
 | C10 | Stands |
 | C11 | Adopted in the architecture (§2.9 there) |
 
@@ -1521,24 +1686,26 @@ Each phase is one or more reviewed milestones under `trusslab-milestone-workflow
 
 | Phase | Goal | Main deliverables | Depends on | Exit criteria |
 |---|---|---|---|---|
-| **0 Standards and decisions** (docs only) | Settle what content must look like | §14 decisions; a content style guide (voice, layering, notation §8.5, sourcing); unit and glossary schemas finalised; an accuracy-review procedure (each unit reviewed by the engineering reviewer agent and the maintainer) | This blueprint | Decisions recorded; schemas approved |
+| **0 Standards and decisions** (docs only) | Settle what is taught, how it is represented, how it is built and how content is written | The §14 decisions (DEC-01–DEC-15, SP1–SP11); the content-authoring standard (`content-authoring-standard.md`: voice, sequence, layering, notation, worked examples, assessment, experiments, accessibility, sourcing, review); the schemas (architecture §4, §6, §9, §10); the accuracy-review procedure (authoring standard §K) | This blueprint | The twelve exit criteria of roadmap milestone 0.1 (all met in revision 4). Completing Phase 0 authorises no implementation |
 | **1 Fix and prepare** | Correct the existing education without restructuring | E2 roller text; E3 indeterminate-reactions wording; E6 symmetry explanations; E7 quiz qualifier; E12 doc drift; tests for each fix | Phase 0 (fixes only) | Fixes merged; education and lesson tests extended; both smoke modes PASS |
-| **2 Minimal infrastructure** | Make the curriculum representable and assessable | `curriculum.js`, `glossary.js`, `assessment.js` (checking, generators, mastery, review) with headless tests; progress v2 (new key, migration, safety rules); content lint; the six existing lessons ported into the unit schema with no content loss; a minimal course map; mastery-based completion replacing "Mark as complete" | Phase 1; D2, D3, D5–D8, D10 (adopted or provisional); D4 for the UI location; SP1–SP9. *(First version also listed D11; it is no longer a Phase 2 dependency: D11 is outstanding and its controls are conditional milestone C1.)* | All existing functionality preserved (smoke PASS); content lint passes; migration tested with failures simulated |
-| **3 MVP beginner path** | A complete beginner-to-analysis course | 37 MVP units; `physics.js` for the ★★★ simulations (F-X1, F-X2, F-X4, F-X6, F-X8, M-X2–M-X4, B-X4); A-X3 reactions first; M-X6 FBD builder; MVP glossary (about 80 terms) and equation cards; MVP capstone | Phase 2 | Every MVP unit passes lint and accuracy review; a novice walkthrough completes the path *(revised by D15: a genuine novice with no physics or statics background; the maintainer's walkthrough does not count; roadmap milestone 3.9 gates Phase 4)*; Safari and Firefox manual runs |
-| **4 Core structural depth** | Hand methods and materials in full | S5, S8, A6 (section cut), A7, B6, B8, B11; S-X3, S-X4, S-X6, B-X1, B-X5; F2, F4 (per D1), M8, M10, M11 | Phase 3 | As phase 3 for the new units |
+| **2 Minimal infrastructure** | Make the curriculum representable and assessable | `curriculum.js`, `glossary.js`, `physics.js` (core), `assessment.js` (checking, generators, sittings, evidence, mastery, review) with headless tests; progress v2 (new key, migration, safety rules); content lint; the six existing lessons registered unchanged as legacy units L1–L6, with no content loss; the sandbox; a minimal course map; mastery-based completion replacing "Mark as complete" | Phase 1; DEC-02, DEC-03, DEC-05–DEC-08 (adopted), DEC-10 (provisional); SP1–SP11 (approved). DEC-04 only if the Learn shell is to go into a new `learn-ui.js`; the existing `script.js` §19 is the approved fallback and needs no decision. *(The first version listed "the six existing lessons ported into the unit schema" and also DEC-11. Both are superseded: the lessons are not converted, and DEC-11 is outstanding, with its controls in conditional milestone C1.)* | All existing functionality preserved (smoke PASS); content lint passes; migration tested with failures simulated; **the vertical-slice checks VS1–VS10 pass** on prototype O1, O2 and F1 records (roadmap §4, revision 3) |
+| **3 MVP beginner path** | A complete beginner-to-analysis course | 37 MVP units; `physics.js` for the ★★★ simulations (F-X1, F-X2, F-X4, F-X6, F-X8, M-X2–M-X4, B-X4); A-X3 reactions first; M-X6 FBD builder; MVP glossary (about 80 terms) and equation cards; MVP capstone | Phase 2 | Every MVP unit passes lint and the review procedure of `content-authoring-standard.md` §K; a novice walkthrough completes the path *(revised by DEC-15: a genuine novice with no physics or statics background; the maintainer's walkthrough does not count; roadmap milestone 3.9 gates Phase 4)*; Safari and Firefox manual runs |
+| **4 Core structural depth** | Hand methods and materials in full | S5, S8, A6 (section cut), A7, B6, B8, B11; S-X3, S-X4, S-X6, B-X1, B-X5; F2, F4 (per DEC-01), M8, M10, M11; the Core extensions of the split-tier units F8 (friction), A3 (determinacy nuance), B7 (full stress–strain behaviour) and B9 (slenderness and validity) (roadmap §11.4) | Phase 3 | As phase 3 for the new units |
 | **5 The stiffness method** | Glass-box computation | K1–K11; Explorer entry points by unit; K-X1–K-X4 | Phase 4 (B5, A3, A7) | Every K unit's numbers trace to the result object; tests |
-| **6 Loads, safety and design** | Responsible design | D1, D3–D9, D11, D12, D14; D-X1–D-X7; the λ/γ/FoS synthesis *(λ renaming moved to Phase 1, milestone 1.3, once D9 was adopted)* | Phase 5 (K1, K10 for D8 and D11) | Capstone criteria objective and tested; no double-counting path untaught |
+| **6 Loads, safety and design** | Responsible design | D1, D3–D9, D11, D12, D14; the Core extensions of D2 (full factor-of-safety and limit-state treatment) and D10 (catalogue sizing); D-X1–D-X7; the λ/γ/FoS synthesis *(λ renaming moved to Phase 1, milestone 1.3, once DEC-09 was adopted)* | Phase 5 (K1, K10 for D8 and D11) | Capstone criteria objective and tested; no double-counting path untaught |
 | **7 Enrichment and tuning** | Depth for the curious; calibrate mastery | F9, S9, B12, K12, D13; tuning of mastery thresholds and review intervals from pilot evidence | Any time after phase 3 | Optional |
 
 **Ordering rationale.** Phases 1–3 deliver a coherent, complete beginner experience before any advanced material is added (the user's priority). Phase 2 comes before content so that the 37 MVP units are written once, in the final schema. The design phase follows the stiffness method so that settlements, self-weight iteration and redistribution are understood when design uses them.
 
 **Phase 0 revisions to this table** (detail in `education-roadmap.md`):
 
-1. Phase 1 adds milestone 1.3, the λ terminology (D9).
+1. Phase 1 adds milestone 1.3, the λ terminology (DEC-09).
 2. Phase 2 includes the sandbox (2.7) and registers the six lessons as legacy units L1–L6 (2.6) instead of "porting them into the unit schema". Their content is split into new units during Phase 3 batches.
 3. Phase 3 begins with a vertical slice (O1, O2, F1), then proceeds in seven batches of at most six units.
-4. Milestone 3.9, a genuine novice walkthrough, gates Phase 4 (D15).
-5. D11's controls are a conditional milestone (C1).
+4. Milestone 3.9, a genuine novice walkthrough, gates Phase 4 (DEC-15).
+5. DEC-11's controls are a conditional milestone (C1).
+6. *(Revision 3.)* Phase 2 is validated against the intended O1, O2 and F1 experience, not built in isolation. From milestone 2.1, the content files carry prototype `draft` records for these three units. Drafts are hidden from learners. The records use the real schema, terms, an equation card, the F-X8 experiment and real items, with placeholder prose. Each infrastructure milestone checks its part against them (VS1–VS10, roadmap §4). 2.8 ends with one smoke scenario that walks the integrated pathway. Milestone 3.1 replaces the prototype prose with reviewed content. No other curriculum content moves into Phase 2.
+7. *(Revision 4.)* Phase 0 delivers four documents, including the content-authoring standard, and closes with the exit criteria of roadmap milestone 0.1. The Core parts of the split-tier units are scheduled in Phases 4 and 6 (roadmap §11.4). The MVP capstone uses MVP concepts only.
 
 **Effort indication** (relative, not time): phase 3 is the largest, being content-heavy (writing and reviewing 37 units with items is the main cost, not code). Phase 2 is the most architecturally sensitive. Phases 4–6 are each roughly half of phase 3.
 
@@ -1548,93 +1715,101 @@ Each phase is one or more reviewed milestones under `trusslab-milestone-workflow
 
 ### 14.1 Status legend
 
-**Identifier conventions (Phase 0).**
+**Identifier conventions (final, revision 4).**
 
-- Archetypes are T1–T8 (renamed from A1–A8, which collided with the hand-analysis units A1–A7).
-- Phase 0 proposals are SP1–SP10 (to stay distinct from the pedagogical principles P1–P12 in §2.3).
-- **Decisions D1–D15 share their letter with the design-domain units D1–D14** (see §14.5). In prose, a decision is written with the word "decision" or with its status ("D5, adopted"); a unit is written in a unit list or as "unit D5".
+- Maintainer decisions are **DEC-01 … DEC-15**. *(They were numbered D1–D15 until revision 3, which collided with the stable IDs of the design-domain units D1–D14; renamed in the documentation only.)*
+- Curriculum units keep their stable IDs. **D1 … D14 always mean the units** of the loads, safety and design domain.
+- Phase 0 proposals are **SP1 … SP11** (distinct from the pedagogical principles P1–P12 in §2.3).
+- Lesson archetypes are **T1 … T8** (renamed from A1–A8, which collided with the hand-analysis units A1–A7).
+- Decision IDs exist only in documentation. No software identifier, content record, progress record or test uses them.
 
 | Status | Meaning |
 |---|---|
-| **Adopted** | Decided by the maintainer; implement as stated when its milestone is approved |
-| **Provisional** | Decided by the maintainer for now; to be revisited with pilot evidence |
-| **Outstanding** | Needs a maintainer decision; nothing that depends on it may be implemented. Work that keeps the existing architecture does not depend on it (for D4: option A, the Learn UI in `script.js` §19) |
+| **Adopted** | Decided by the maintainer; implemented as stated when its milestone is approved |
+| **Provisional** | Decided by the maintainer for now; to be revisited with pilot evidence. A milestone may build on it (roadmap gate 1) |
+| **Outstanding** | Needs a maintainer decision; nothing that depends on it may be implemented, except through a fallback that the roadmap defines. Work that keeps the existing architecture does not depend on it (for DEC-04: option A, the Learn UI in `script.js` §19) |
 | **Deferred** | Decided to be taken in a later phase, at the milestone named |
-| **Proposed (SPn)** | Proposed by the Phase 0 specification within the adopted decisions; needs confirmation in the maintainer's review of Phase 0, or at the latest in the plan of the milestone that implements it |
+| **Approved (SPn)** | A Phase 0 proposal, approved by the maintainer in its recommended form (revision 4, 2026-12-02) |
 
-### 14.2 Maintainer decisions (2026-11-30)
+### 14.2 Maintainer decisions (2026-11-30; final rulings recorded 2026-12-02)
 
 | # | Decision | Status | Ruling and constraints | Where it is specified |
 |---|---|---|---|---|
-| D1 | Motion demonstrations | **Adopted** | Net force, acceleration, Newton's second law and constant-acceleration motion may be demonstrated, only to explain statics and equilibrium. No structural dynamics, vibration, impact or other dynamics | F4, F7, F-X3; architecture §7.2 (lint restriction); roadmap 3.2, 4.1 |
-| D2 | Source of truth for physics calculations | **Adopted** | `TrussPhysics`: every non-structural number from tested, DOM-free functions; structural calculations from `FEA.analyze()`; no hard-coded results pretending to be calculations. The engineering standards (skill) are extended when implementation reaches it (SP10) | Architecture §1.1, §7; roadmap 2.3 |
-| D3 | Content organisation | **Adopted** | One content file per domain: orientation, physics foundations, mechanics, structural systems, hand analysis, materials, computational analysis, loads and design. A shared curriculum registry with consistent schemas; classic scripts | Architecture §2.1, §2.2, §4; roadmap 2.1 |
-| D4 | Learn UI extraction | **Outstanding** | Phase 0 evaluation: extracting the existing §19 (825 lines, coupled both ways to about 60 functions, including canvas overlay hooks) brings no learner-visible benefit at high regression risk. **Recommendation: option C**, the new curriculum shell in `learn-ui.js` behind a narrow page interface, with the existing activities staying in §19. D4 blocks only the creation of `learn-ui.js`; option A (§19) needs no decision and is the fallback that lets milestone 2.8 proceed | Architecture §2.8; roadmap 2.8, C2 |
-| D5 | Experiment ownership | **Adopted** (revises the first-version recommendation) | An isolated sandbox by default; the solver runs on sandbox models; reset; explicit transfer to Analyze; separate undo; side-by-side comparison environments where needed; reuse of the existing renderer through a context swap | §11.4; architecture §8; roadmap 2.7, 4.2 |
-| D6 | Phone functionality | **Adopted** | On phones: lessons, the curriculum, glossary, quizzes, physics simulations, progress recording and review. Structural editing stays restricted, and sandboxes do not bypass it | §11.6; architecture §11.6; roadmap 2.8 |
-| D7 | Progress format | **Adopted** | New key `trusslab.learn.v2`; `trusslab.learn.v1` untouched; never v2 under v1; migration reads old and writes new separately; verified writes and recovery kept; failures never destroy progress; numbered backups | §11.5; architecture §10; roadmap 2.5 |
-| D8 | Mastery-based completion | **Adopted** | States: not started, introduced, practised, demonstrated, mastered, needs reinforcement. Skip and test-out kept. No gamification. Unit completion distinct from concept mastery | §10; architecture §9.5–§9.7; roadmap 2.4, 2.8 |
-| D9 | λ terminology | **Adopted** | "Load multiplier (λ)" in UI and documentation; internal identifiers kept where a change is unnecessary; never confused with γ, code load factors or factors of safety; smoke contract updated alongside | §8.2, §8.4; roadmap 1.3 |
-| D10 | Mastery thresholds | **Provisional** | At least 3 attempts for practised; at least 80 % for demonstrated; at least one item of the required difficulty (level 3); review after 1, 3, 7 and 21 days. Configurable and testable; revisited after a real learner pilot | §10.1; architecture §9.5; roadmap 2.4, 7.2 |
-| D11 | Progress reset and export | **Outstanding** | Phase 0 evaluation: export, import, reset and recovery belong together. Privacy: progress stays local; an exported file reveals learning history; `file://` storage-origin sharing is to be verified. **Recommendation:** approve all four as one later milestone. Not approved for implementation | §11.5; architecture §10.5; roadmap C1 |
-| D12 | Real-world case studies | **Adopted** (sourcing standard) / **Deferred** (selection) | Cite factual claims and empirical values; mark approximate vs measured; list the simplifying assumptions. Case selection deferred to the core structural-depth phase | Architecture §5.11; roadmap 4.5 |
-| D13 | Illustrative code combinations | **Adopted** | EN 1990 and ASCE 7 as clearly illustrative examples; no combination presented as universal; verify current editions and provisions before writing; explain load and resistance factors separately; no procedure that applies safety twice; TrussLab stays an educational tool | §4.10 (D6, D7 units), §8.4; architecture §5.12; roadmap 6.2 |
-| D14 | Default learning experience | **Adopted** | Guided by default (the current `DEFAULT_SETTINGS.uiMode` is already `'guided'`); Technical available; the same concepts and results with different scaffolding | §6.5; architecture §5.3 |
-| D15 | Novice testing | **Adopted** | At least one genuine novice walkthrough before the advanced phases: terminology, prerequisites, mathematical progression, experiments without help, independent exercises. The maintainer's knowledge is not a substitute | Roadmap 3.9 (gates Phase 4), §12 |
+| DEC-01 | Motion demonstrations | **Adopted** | Net force, acceleration, Newton's second law and constant-acceleration motion may be demonstrated, only to explain statics and equilibrium. No structural dynamics, vibration, impact, resonance or other dynamic structural analysis | F4, F7, F-X3; architecture §7.2 (lint restriction); roadmap 3.2, 4.1 |
+| DEC-02 | Source of truth for physics calculations | **Adopted** | Every non-structural calculated value comes from tested, DOM-free functions in `TrussPhysics`. Structural analysis results come from `FEA.analyze()`. A number is never hard-coded and presented as the result of a calculation. The engineering-rules skill is extended when `TrussPhysics` is introduced (SP10) | Architecture §1.1, §7; authoring standard §F, §H; roadmap 2.3 |
+| DEC-03 | Content organisation | **Adopted** | One content file per curriculum domain (orientation, physics foundations, mechanics, structural systems, hand analysis, materials, computational analysis, loads and design) and a shared curriculum registry; classic scripts and explicit script loading | Architecture §2.1, §2.2, §3, §4; roadmap 2.1 |
+| DEC-04 | Learn interface extraction | **Outstanding** | Recommended: option C, a new curriculum shell in `learn-ui.js`, with the existing activity views staying in `script.js` §19. The approved fallback is option A: the Learn interface stays in `script.js` §19. `learn-ui.js` is not created, and no milestone requires it, without the maintainer's explicit approval. DEC-04 blocks no milestone that uses the existing interface | Architecture §2.8, §11.8; roadmap gate 1, 2.8, C2 |
+| DEC-05 | Experiment ownership | **Adopted** | Structural experiments use isolated sandboxes by default, each with its own model, analysis context, undo history and lifecycle. The user may explicitly transfer an experiment into Analyze. The existing renderer is reused through a controlled context switch, not a second structural renderer | §11.4; architecture §8; roadmap 2.7, 4.2 |
+| DEC-06 | Phone functionality | **Adopted** | Phones support lessons, curriculum navigation, the glossary, quizzes, non-structural physics simulations, progress recording, review and non-editing structural exploration. Structural editing stays restricted, and a sandbox never bypasses the phone editing restrictions | §11.6; architecture §11.6; roadmap 2.8 |
+| DEC-07 | Progress format | **Adopted** | New storage key `trusslab.learn.v2`. v2 data is never written under the v1 key. `trusslab.learn.v1` is neither deleted nor repurposed. Migration preserves existing information and uses safe, verified writes and recovery (numbered backups) | §11.5; architecture §10; roadmap 2.5 |
+| DEC-08 | Mastery-based completion | **Adopted** | Concept states: not started, introduced, practised, demonstrated, mastered, needs reinforcement. Concept mastery and unit completion are different things. Skip and test-out are kept. No gamification | §10; architecture §9.4–§9.7; roadmap 2.4, 2.8 |
+| DEC-09 | Load multiplier terminology | **Adopted** | "Load multiplier (λ)" in the UI and documentation. Existing internal identifiers are kept when they need not change. λ is clearly distinguished from γ, code load factors and factors of safety | §8.2, §8.4; roadmap 1.3 |
+| DEC-10 | Mastery thresholds | **Provisional** | At least 3 attempts for practised; at least 80 % correct for demonstrated; at least one question at the required difficulty level (level 3 where applicable); review intervals of 1, 3, 7 and 21 days. Configurable and testable. To be revisited with real pilot evidence; not scientifically established thresholds | §10.1; architecture §9.5; roadmap 2.4, 7.2 |
+| DEC-11 | Progress export, import, reset and recovery | **Outstanding** | These belong together in a later milestone. Not implemented, and no Phase 2 milestone depends on them | §11.5; architecture §10.5; roadmap C1 |
+| DEC-12 | Real-world case studies | **Adopted** (sourcing standard); **Deferred** (case selection) | Cite factual claims and empirical values. Distinguish approximate, estimated, measured and illustrative values. List the simplifying assumptions. Case selection is deferred to the structural-depth phase | Authoring standard §J; roadmap 4.5 |
+| DEC-13 | Illustrative design-code examples | **Adopted** | EN 1990 and ASCE 7 may be used as illustrative examples, never as universal rules. The applicable edition and provisions are verified when the content is written. Load factors and resistance factors are explained separately. No procedure that applies safety twice is taught. TrussLab remains an educational tool, not a code-compliant design application | §4.10 (units D6, D7), §8.4; authoring standard §J; roadmap 6.2 |
+| DEC-14 | Default learning experience | **Adopted** | Guided mode is the default (the current `DEFAULT_SETTINGS.uiMode` is already `'guided'`), and Technical mode is available. Both use the same factual material and calculations; only the amount of scaffolding changes | §6.5; authoring standard §C |
+| DEC-15 | Genuine novice walkthrough | **Adopted** | At least one genuine beginner, with no meaningful previous physics or statics background, walks through the MVP before Phase 4. The walkthrough evaluates terminology, prerequisites, mathematical progression, experiments, independent exercises and overall comprehensibility. The maintainer's own knowledge cannot substitute for novice testing | Roadmap 3.9 (gates Phase 4), §12 |
 
-### 14.3 Proposals made by the Phase 0 specification (awaiting confirmation)
+### 14.3 Proposals made by the Phase 0 specification (approved)
 
-| # | Proposal | Needed before |
-|---|---|---|
-| SP1 | New files and globals: a `content/` folder with eight named files; `glossary.js` (`TrussGlossary`); `assessment.js` (`TrussAssessment`). `curriculum.js` and `physics.js` are covered by D3 and D2 | 2.1, 2.2, 2.4 |
-| SP2 | v2 progress storage in `lessons.js`; mastery rules in `assessment.js` | 2.5 |
-| SP3 | The six lessons registered as legacy units L1–L6 until new units cover them, then retired with aliases and evidence kept | 2.6 |
-| SP4 | λ and target SF are per context in sandboxes; display settings are shared | 2.7 |
-| SP5 | Sandboxes live in memory only (until reset or page reload) | 2.7 |
-| SP6 | File actions leave a sandbox first; exports from a sandbox are labelled as experiment output | 2.7 |
-| SP7 | Every unit check has a non-editing route; model tasks are additional evidence | 2.8 |
-| SP8 | Units with `status: 'planned'` are hidden from learners | 2.8 |
-| SP9 | Explicit `[[term]]` markup only; no automatic term detection | 2.2 |
-| SP10 | Skill updates (engineering rules for D2; architecture for files, globals and script order; testing for new suites; UI design for new smoke-contract ids) made in the milestone that introduces each change, with that milestone's approval | each milestone |
+The maintainer approved all eleven proposals in their recommended form (revision 4, 2026-12-02). Each takes effect in the milestone listed, which still needs its own plan and approval.
+
+| # | Proposal (approved) | Consequence (what depends on it) | Main risk, and its mitigation | Used from |
+|---|---|---|---|---|
+| SP1 | Files and globals: `curriculum.js` (`TrussCurriculum`), `glossary.js` (`TrussGlossary`), `assessment.js` (`TrussAssessment`), `physics.js` (`TrussPhysics`), and an eight-file `content/` directory, one file per domain. Classic scripts in an explicit load order | File layout, script tags and globals of 2.1–2.4; architecture-skill update (SP10) | Script-order errors on `file://` (the seal report and load-order tests) | 2.1 |
+| SP2 | v2 progress persistence in `lessons.js`; mastery and assessment logic in `assessment.js`; the v1 functions kept intact for migration and reading | Where 2.4 and 2.5 put their code | `lessons.js` holds two formats (the v1 functions are unchanged and used for reading only) | 2.4, 2.5 |
+| SP3 | The six lessons registered as legacy units L1–L6, with stable IDs and aliases, functional until new units replace their concepts, then retired. Legacy evidence follows §11.7 | 2.6; retirements at 3.6, 3.7, 3.8, 5.2 | Legacy completion mistaken for mastery (the evidence rules of §11.7 and architecture §9.4.4) | 2.6 |
+| SP4 | λ and target factor of safety stored per experiment context; shared display preferences stay shared; a visible experiment banner shows the active settings | `CONTEXT_FIELDS`, the session writer (I1) | A learner surprised by a different λ (the banner) | 2.7 |
+| SP5 | Sandboxes in memory only; one sandbox per experiment and canonical entry parameters; reopening in the same page session resumes it with a visible Resumed notice; Reset rebuilds it; a reload destroys experiment state without affecting the saved project; leaving Learn reinstalls the project, and returning does not silently reinstall a sandbox (architecture §8.4) | 2.7 lifecycle and tests | Lost experiment edits on reload (accepted: experiments are disposable) | 2.7 |
+| SP6 | Global file actions leave the sandbox before operating; exports from a sandbox are labelled as experiment output, so an experimental model is never mistaken for the saved project | 2.7 global actions | An export mistaken for project output (the label) | 2.7 |
+| SP7 | Every unit check has a phone-compatible, non-editing route. Structural model-building tasks may add evidence but are never mandatory for completing a unit on a phone | Lint rule (2.1/2.4); the `phoneAlternative` field; every content batch | Weaker phone evidence for model-building skills (model tasks still add evidence on larger screens) | 2.4, 2.8 |
+| SP8 | Only `ready` units and active legacy units appear to learners. `planned` and `draft` records stay hidden. Smoke mode may open draft units for vertical-slice testing | 2.1 (prototype slice records), 2.8 course map | A draft shown to learners (a smoke check in normal mode) | 2.1 |
+| SP9 | Explicit `[[term]]` glossary markup; no automatic detection; the lint helps authors find missing markup | 2.2 parser and lint | Forgotten markup (the lint flags `name`-section terms without a link) | 2.2 |
+| SP10 | Each project skill is updated in the milestone that introduces its convention: the engineering rules with `TrussPhysics`, the architecture with the new modules and script loading, the testing skill with the new suites, the UI-design skill with the new interface conventions. Phase 0 does not modify the skills | Every milestone that changes a convention, starting with 1.3 | Skills drifting from the code (listed per milestone) | 1.3 |
+| SP11 | Declared, bounded experiment parameter controls. A control rebuilds the sandbox through a fresh model from the experiment's builder. This is not unrestricted structural editing, and it may be used on phones; ordinary editing tools, Inspector changes, dragging and Design apply stay restricted on phones. **Fallback:** a milestone that cannot implement controls safely presents only the initial experiment state, and every unit remains completable (SP7) | The experiment record's `params`; the 2.7 rebuild path; the 2.8 phone rules; M-X5, M-X8, B-X2, B-X3, S-X6, D-X2 on phones | A parameter path that edits the project (I4: a rebuild creates a fresh sandbox model), or parameters growing into general editing (bounded lists or ranges only) | 2.7 |
+
+*(Until revision 3, this section listed the proposals as "awaiting confirmation", with a recommendation each and the groups that could be confirmed together. All were approved as recommended; superseded.)*
 
 ### 14.4 Deferred and later decisions
 
-- Case-study selection (D12): milestone 4.5.
-- Revised mastery thresholds (D10): milestone 7.2, after pilot evidence.
+- Case-study selection (DEC-12): milestone 4.5.
+- Revised mastery thresholds (DEC-10): milestone 7.2, after pilot evidence.
 - Whether the Design workspace shows a double-counting notice (§3.3 E9): decided in the plan of milestone 6.2.
 - Optional ★★ experiments within MVP batches (F-X5, M-X1, S-X10): decided in each batch plan.
 - Not a decision but a fact to establish: whether `file://` pages share one storage origin in Chrome, Safari and Firefox (milestone 2.5).
 
-### 14.5 Unresolved disagreements
+### 14.5 Unresolved disagreements and open points
 
-**One unresolved naming collision.**
+**The identifier collision is resolved** (revision 4). Decisions are `DEC-01` … `DEC-15`, and the unit IDs D1–D14 are unchanged (§14.1). The rename was made in the four documents only. No skill, report or software identifier cites the old decision IDs. Historical notes that quote "D1–D15" refer to the decisions.
 
-- Decision IDs D1–D15 (assigned by the maintainer) and the unit IDs D1–D14 of the loads, safety and design domain (stable unit IDs) use the same letter. For example, "D5" is both the sandbox decision and the unit on load multipliers.
-- Neither may be renamed without a maintainer decision: unit IDs must stay stable, and the decision IDs are the maintainer's.
-- The collision does not reach software, because decisions never appear in curriculum data, but it can confuse readers.
-- Until the maintainer decides (for example by renaming decisions to DEC-1 … DEC-15), the convention in §14.1 applies. **Outstanding.**
+**Open points, none of which blocks a milestone:**
 
-**Otherwise**, no remaining contradiction was found between the maintainer's decisions, this blueprint, the architecture and the roadmap. First-version passages that conflicted with an adopted decision are kept and marked as superseded (§1, §11.3 script order, §11.4, §11.6, §13). The two decisions still open, D4 and D11, are flagged wherever they matter, and no milestone depends on them. D4 blocks only option C, because option A is the existing architecture; nothing is built for D11, and milestone 3.9 uses a defined manual extraction of progress instead of an export control.
+- DEC-04 and DEC-11 remain **Outstanding**, with defined fallbacks: option A for DEC-04; for DEC-11, nothing is built, and milestone 3.9 uses a defined manual extraction of progress.
+- DEC-10 remains **Provisional**, to be revisited in 7.2.
+- The precise determinacy classification needs the number c of internal mechanisms of the unsupported truss, which the solver does not report. `staticDeterminacy` therefore takes the conservative answer `reactionsFrom: 'stiffness'` in the one case the count cannot decide (degree > 0 with r > 3; architecture §2.6), and its reason says so. A future function that computes c from the solver's own matrices is possible, but it is not proposed here.
+
+**Otherwise**, no remaining contradiction was found between the maintainer's decisions, this blueprint, the architecture, the roadmap and the authoring standard. First-version passages that conflicted with an adopted decision are kept and marked as superseded (§1, §11.2, §11.3 script order, §11.4, §11.6, §13, §14.3, §14.6).
 
 ### 14.6 First-version decision table (kept for the record; superseded by §14.2)
 
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
-| D1 | Motion content versus "dynamics: not planned" (C1) | (a) closed-form constant-acceleration demo (F-X3) in service of statics; (b) diagrams only, no simulation | (a), limited to F4/F7, clearly framed as "why statics means a = 0" |
-| D2 | A source-of-truth rule for non-structural numbers (C8) | Extend the engineering rules: non-structural numbers from tested closed forms in `TrussPhysics` | Adopt; add it to `trusslab-engineering-rules` when phase 2 starts |
-| D3 | Content file layout | (a) all units in `lessons.js`; (b) one content file per domain, extending a shared registry; (c) one file per phase | (b), loaded in a fixed order, each file a JavaScript registry; the lesson engine stays in `lessons.js` |
-| D4 | Learn UI location (C5) | (a) keep in `script.js` §19; (b) extract a page-facing `learn-ui.js` | (b) as part of phase 2, along the existing §19 boundary |
-| D5 | Experiment model ownership | (a) load into the user's model with undo; (b) sandbox with SVG renderer | (a) by default, (b) for side-by-side comparisons only |
-| D6 | Phone view-only and Learn interactions | Allow or refuse non-editing interactions and progress writes on phones | Allow |
-| D7 | Progress format | New key `trusslab.learn.v2`, v1 left untouched, migration on first run | Adopt |
-| D8 | "Complete" semantics | Mastery-based (§10.1) replacing "Mark as complete"; keep skip and test-out | Adopt; note that it changes smoke-contract wording |
-| D9 | λ naming (C9) | Rename "load factor" → "load multiplier" in UI and README; or keep the name with explanation | Rename (check the smoke contract; `#rngLoadFactor` and `#numLoadFactor` ids can stay) |
-| D10 | Mastery thresholds and review intervals | The starting values in §10.1 and §10.3 | Adopt as provisional; revisit after a pilot |
-| D11 | Progress reset and export | Offer, or not | Offer both, with confirmation |
-| D12 | Real-world case studies and sourced values | Which structures; sourcing standard | Choose during phase 4; every factual claim and empirical value cited in the content file |
-| D13 | Which code combinations to illustrate | EN 1990 and ASCE 7 examples, labelled illustrative, or none | Both, labelled as illustrative and edition-dependent |
-| D14 | Audience default | Is Guided the default for everyone, with Technical opt-in (current behaviour)? | Keep |
-| D15 | Pilot learners | Who validates the MVP path (maintainer only, or novice testers)? | At least one real novice walkthrough before phase 4 |
+| DEC-01 | Motion content versus "dynamics: not planned" (C1) | (a) closed-form constant-acceleration demo (F-X3) in service of statics; (b) diagrams only, no simulation | (a), limited to F4/F7, clearly framed as "why statics means a = 0" |
+| DEC-02 | A source-of-truth rule for non-structural numbers (C8) | Extend the engineering rules: non-structural numbers from tested closed forms in `TrussPhysics` | Adopt; add it to `trusslab-engineering-rules` when phase 2 starts |
+| DEC-03 | Content file layout | (a) all units in `lessons.js`; (b) one content file per domain, extending a shared registry; (c) one file per phase | (b), loaded in a fixed order, each file a JavaScript registry; the lesson engine stays in `lessons.js` |
+| DEC-04 | Learn UI location (C5) | (a) keep in `script.js` §19; (b) extract a page-facing `learn-ui.js` | (b) as part of phase 2, along the existing §19 boundary |
+| DEC-05 | Experiment model ownership | (a) load into the user's model with undo; (b) sandbox with SVG renderer | (a) by default, (b) for side-by-side comparisons only |
+| DEC-06 | Phone view-only and Learn interactions | Allow or refuse non-editing interactions and progress writes on phones | Allow |
+| DEC-07 | Progress format | New key `trusslab.learn.v2`, v1 left untouched, migration on first run | Adopt |
+| DEC-08 | "Complete" semantics | Mastery-based (§10.1) replacing "Mark as complete"; keep skip and test-out | Adopt; note that it changes smoke-contract wording |
+| DEC-09 | λ naming (C9) | Rename "load factor" → "load multiplier" in UI and README; or keep the name with explanation | Rename (check the smoke contract; `#rngLoadFactor` and `#numLoadFactor` ids can stay) |
+| DEC-10 | Mastery thresholds and review intervals | The starting values in §10.1 and §10.3 | Adopt as provisional; revisit after a pilot |
+| DEC-11 | Progress reset and export | Offer, or not | Offer both, with confirmation |
+| DEC-12 | Real-world case studies and sourced values | Which structures; sourcing standard | Choose during phase 4; every factual claim and empirical value cited in the content file |
+| DEC-13 | Which code combinations to illustrate | EN 1990 and ASCE 7 examples, labelled illustrative, or none | Both, labelled as illustrative and edition-dependent |
+| DEC-14 | Audience default | Is Guided the default for everyone, with Technical opt-in (current behaviour)? | Keep |
+| DEC-15 | Pilot learners | Who validates the MVP path (maintainer only, or novice testers)? | At least one real novice walkthrough before phase 4 |
 
 ---
 
@@ -1658,7 +1833,7 @@ The checklist requested, applied honestly. Corrections made during drafting are 
 
 | Question | Assessment |
 |---|---|
-| Can someone with no physics background begin? | Yes. O2 → F1 → F3 → F5 needs only arithmetic, and O2 teaches the arithmetic it needs. Residual risk: reading level and pacing are untested; D15 requires a real novice walkthrough |
+| Can someone with no physics background begin? | Yes. O2 → F1 → F3 → F5 needs only arithmetic, and O2 teaches the arithmetic it needs. Residual risk: reading level and pacing are untested; DEC-15 requires a real novice walkthrough |
 | Are prerequisites explained? | Yes. Every unit has hard and soft prerequisites (§5.3), the graph is to be validated mechanically, and glossary linking enforces term order |
 | Is the transition from physics to structures logical? | Yes. F7 (equilibrium) → M5 and M9 (particle and rigid body) → S4 (axial force) → A1 (joints as particles). Each structural idea rests on a named physics idea |
 | Are mathematical foundations included? | Yes, integrated (§4.11). Calculus is optional; matrices are taught in K2–K3 just before they are needed |
@@ -1673,7 +1848,7 @@ The checklist requested, applied honestly. Corrections made during drafting are 
 **Known limitations of this blueprint:**
 
 - Unit sizes, durations and the count of about 150 concepts are estimates. The concept list itself is defined when units are written (phase 0 or 2).
-- Mastery thresholds are untested assumptions (D10).
+- Mastery thresholds are untested assumptions (DEC-10).
 - The accessibility of new simulations (keyboard control of sliders and arrows, screen-reader descriptions of diagrams) is required but not yet designed.
 - No content has been written and no learner has used any of this. The blueprint is a plan, and its claims about learning effectiveness rest on general research findings, not on TrussLab data.
 - The illustrative code combinations (EN 1990, ASCE 7) must be checked against the current editions by the content author before publication.
@@ -1696,15 +1871,15 @@ The roadmap's coverage table lists each of the 76 units exactly once and all 49 
 1. **Inline prerequisites.** Six inline "Requires" lines (F6, M9, S3, S8, A6, D10) omitted soft prerequisites listed in §5.3, and two (F7, B9) wrote soft prerequisites as hard. All were aligned with §5.3, now declared authoritative.
 2. **Script order (§11.3).** It placed the glossary before the registry; corrected.
 3. **Progress size estimate (§11.5).** Revised from under 100 KB to about 140 KB, with a test limit.
-4. **Novice walkthrough (§13).** Phase 3's exit allowed the maintainer to stand in for a novice, contradicting D15; marked superseded.
-5. **D5.** The first-version recommendation (load into the user's model) contradicted D5; superseded by the sandbox design (§11.4).
-6. **Phase 2 and D11.** Phase 2 listed D11 as a dependency, although D11 is outstanding; removed (conditional milestone C1).
+4. **Novice walkthrough (§13).** Phase 3's exit allowed the maintainer to stand in for a novice, contradicting DEC-15; marked superseded.
+5. **DEC-05.** The first-version recommendation (load into the user's model) contradicted DEC-05; superseded by the sandbox design (§11.4).
+6. **Phase 2 and DEC-11.** Phase 2 listed DEC-11 as a dependency, although DEC-11 is outstanding; removed (conditional milestone C1).
 7. **F-X8.** It served both F1 and B2 but needs stress (B2) for its second half; split into two stages without changing its ID.
-8. **The λ rename (D9).** It was scheduled in Phase 6, but is a terminology fix needed early; moved to milestone 1.3.
+8. **The λ rename (DEC-09).** It was scheduled in Phase 6, but is a terminology fix needed early; moved to milestone 1.3.
 9. **Identifier collisions.**
    - Archetype IDs A1–A8 collided with the hand-analysis unit IDs; renamed T1–T8.
    - The proposal IDs were named SP1–SP10 so as not to collide with principles P1–P12.
-   - The collision between decision IDs D1–D15 and design-unit IDs D1–D14 is outstanding (§14.5).
+   - The collision between decision IDs D1–D15 and design-unit IDs D1–D14 was outstanding at revision 2; resolved in revision 4 by renaming the decisions DEC-01–DEC-15 (§14.5).
 
 **Advisory reviews:**
 
@@ -1712,7 +1887,7 @@ The roadmap's coverage table lists each of the 76 units exactly once and all 49 
   - an unmeetable grep in milestone 1.1;
   - legacy-retirement files, tests and review not named in 3.7 and 3.8;
   - v1 read-failure rules for the merge;
-  - the D4 gating contradiction;
+  - the DEC-04 gating contradiction;
   - acceptance criteria without mutation proof;
   - SP9 timing and the unit-count wording;
   - milestone 3.9 depending on a non-existent export;
@@ -1730,6 +1905,111 @@ The roadmap's coverage table lists each of the 76 units exactly once and all 49 
   - example code against the result contract, with K fixed to 1;
   - preservation of unknown v2 fields;
   - a diagram edge.
+
+### A.3 Final Phase 0 review (revision 3, 2026-12-02)
+
+**Repository state:** `main` at `802901b` (Rev 11), clean working tree at the start. Only the three documents in `docs/education/` were changed. No application code, test, skill, agent, hook or configuration was changed.
+
+**Solver probes** were run with JavaScriptCore against the real `fea-core.js` and `model.js`, from scripts outside the repository. "None" means a maximum |N| at round-off level (≤ 1e-9 N).
+
+| Case | r | Degree | Settlement | Max \|N\| |
+|---|---|---|---|---|
+| Settlement example, loads removed | 4 | 1 | middle support −10 mm (the example) | 94.3 kN |
+| Same | 4 | 1 | all three supports −10 mm (translation) | none |
+| Same | 4 | 1 | dy = θ·x at every support (small tilt) | none |
+| Same | 4 | 1 | end roller −10 mm | 47.2 kN |
+| A-frame (two pins) | 4 | 0 | right pin +10 mm in x (feet spread) | none |
+| A-frame | 4 | 0 | right pin −10 mm | none |
+| Triangle, pin and roller | 3 | 0 | roller −10 mm | none |
+| Square with both diagonals, pin and roller | 3 | 1 | roller −10 mm | none |
+| Triangle on two pins | 4 | 1 | right pin −10 mm (a small rotation) | none |
+| Triangle on two pins | 4 | 1 | right pin +10 mm in x | 500 kN |
+| Three-hinged truss, internally redundant half, two pins (`hinged.js` geometry; an earlier attempt in `settle.js` case 6 placed a node on a straight line and was rightly reported unstable) | 4 | 1 | right pin +10 mm in x, or −10 mm | none (reactions under a crown load agree with three-hinged statics: 5 kN each way) |
+| Cantilever example, loads removed | 4 | 0 | top pin +5 mm in x | none |
+| Two triangles on three parallel rollers | 3 | 0 | — | unstable (`ok: false`) |
+| All nine examples | | | | r and degree as listed in architecture §12.1 (Pratt, Howe, Warren, Fink, inclined: r = 3, degree 0; A-frame, cantilever: r = 4, degree 0; settlement: r = 4, degree 1; mechanism: degree −1, unstable) |
+
+These results confirm §4.12. In particular, "r > 3 and a non-rigid pattern" is not sufficient by itself (the three-hinged truss), and r > 3 does not imply external indeterminacy (the A-frame and cantilever).
+
+**Evidence that remains outside the automated suites:**
+
+- The only *isolated* settlement tests are the determinate ones (`test/fea-core.test.js` "Determinate settlement", and the A-frame differential settlement in `test/design.test.js`). The settlement example's combined result (loads plus the −10 mm settlement) is pinned by the examples baseline, and it is sized in `test/design.test.js`.
+- The externally redundant cases are probe results here.
+- Milestone 5.3 makes them permanent tests.
+
+**Mechanical document checks**, rerun after the revision with a script outside the repository:
+
+- 76 units, each in §5.3, with tiers 37/27/7/5;
+- the prerequisite graph is acyclic (hard and soft);
+- the MVP set is closed under hard prerequisites;
+- 49 experiments, all referenced IDs resolve, and all 20 ★★★ experiments are attached to MVP units;
+- the roadmap coverage tables list the 76 units and 49 experiments, with Phase 3 equal to the MVP set;
+- every inline "Requires" line now matches §5.3. Revision 2 had left four lines inconsistent: M6, B2, B5 and the form of D14.
+
+**Independent review (advisory, at the maintainer's request).** Both project agents ran on the bundle `.claude/work/reviews/20261202-183753`: the diff, the criteria, and a fresh `check.sh` run in which all suites pass. The browser smoke test was not run, because no page-loaded file changed. Each finding below was verified against the files before it was corrected.
+
+- **Engineering reviewer: 0 Critical, 0 High, 0 Medium, 3 Low, 3 Informational.** The reviewer confirmed the algebra of §4.12 (external = r − 3 − c) and the determinacy values of all nine examples. Corrected:
+  - A4 wrongly said the reactions shown "come from" statics; they are always the solver's;
+  - the two-pin example now states that the pins are level;
+  - "proportional to stiffness" now applies only to uniform scaling;
+  - the coverage sentence above was made precise (it understated the existing tests);
+  - the D10 and capstone phone route is now stated to be exact only for determinate models without self-weight;
+  - the unstable `settle.js` case 6 is now noted.
+- **Regression auditor: 0 Critical, 0 High, 5 Medium, 3 Low, 1 Informational.** Corrected:
+  - what "Mark as complete" records between 2.6 and 2.8, and who defines the legacy sitting (architecture §9.7; roadmap 2.6);
+  - legacy units could not be completed on phones, because four of the five challenges edit the model. A challenge is now additional evidence and no longer a completion requirement (SP7 applied to legacy units);
+  - the superseded lifecycle table is now marked as not normative;
+  - the registry query, adapter calls and stub term that VS1, VS3 and VS8 need are now specified;
+  - the DEC-07 interpretation for the 2.5–2.6 window is recorded in §11.5 and the persistence test row, and flagged for confirmation;
+  - the double definition of `covers` was resolved;
+  - the reload and pending-edit tests were made able to fail;
+  - gate 1 now names fallbacks, and the sandbox key now stays bounded for parameter ranges;
+  - this record was completed.
+
+  No finding was rejected. No finding needs a decision beyond those listed in §14.3, §14.5 and the DEC-07 interpretation in §11.5.
+
+*(Revision 4: A.3 was moved here from after Appendix B, where it had been appended out of order.)*
+
+### A.4 Phase 0 completion (revision 4, 2026-12-02)
+
+**Repository state:** `main` at `802901b` (Rev 11). At the start, the working tree held the three documents with the uncommitted revision 3 work and no other change. Revision 4 changed only the four documents in `docs/education/`, and created `content-authoring-standard.md`. No commit was made.
+
+**Mechanical checks** (a script outside the repository, run after the final corrections):
+
+- 76 units, every inline "Requires"/"Recommended" line equal to §5.3 (A4 now recommends A3);
+- tiers 37/27/7/5, with the MVP closed under hard prerequisites;
+- the graph is acyclic;
+- 49 experiments;
+- the roadmap covers the 76 units and 49 experiments, and Phase 3 equals the MVP set;
+- no decision is still written D1–D15 except in marked history;
+- no typographic `‖`, `│` or `┃` remains;
+- every Markdown table has consistent columns.
+
+**Independent review** (one authorised pass; bundle `.claude/work/reviews/20261202-210326`, documentation only, no tests run by design). Every finding was checked against the text before it was corrected. No second round was run.
+
+- **Engineering reviewer: 0 Critical, 0 High, 2 Medium, 8 Low, 2 Informational.** It confirmed that the MVP capstone is solvable with MVP concepts (the Pratt example has r = 3, degree 0 and no self-weight case), that §4.12 and the notation fixes hold, and that nothing contradicts `CLAUDE.md`. Corrected:
+  - **E1 (Medium, pre-existing):** D-X2 said λ = 1/SF_min; it is λ = SF_min.
+  - **E2 (Medium):** split-tier extension concepts had no sitting. They now have `extension.check` and an `extension-check` sitting kind, and a lint keeps `uses` off extensions that are not ready.
+  - **E3:** a missing comma in the S6 example.
+  - **E4:** the M4 interpretation now describes components as projections, not shares.
+  - **E5:** signatures are matched only after an incorrect verdict, and 45° was removed from the generator.
+  - **E6:** the blueprint's required level and test-out wording were aligned with the architecture.
+  - **E7:** inequalities are now introduced in B10, A4's MVP scope is limited to the `staticDeterminacy` cases, and S-X5's settlement stage moved to 5.3. The crosswalk is now checked in both directions.
+  - **E8:** the critical-path diagram's B branch matches §5.3.
+  - **E9:** the capstone's four members are chosen to include the governing one.
+  - **E10:** no feedback or retries inside a check sitting; options shuffled per slot seed. The residual risk for fixed items is accepted and stated.
+  - **E11:** this appendix.
+  - **E12:** a checklist line for re-verifying text copied from the blueprint.
+- **Regression auditor: 0 Critical, 0 High, 2 Medium, 3 Low, 2 Informational.** It confirmed the counts, the statuses, the retirement milestones, that DEC-04 and DEC-11 are not dependencies, the script order, and that every cross-reference resolves. Corrected:
+  - **R1 (Medium):** sitting evaluation now reads per-slot verdicts stored in the sitting, not the trimmed attempt lists.
+  - **R2 (Medium):** the size budget was recomputed from the record shapes, to ≈ 340 KB, with a test limit of 512 KB.
+  - **R3:** a stale "outstanding" line about the ID collision.
+  - **R4:** the §10.2 example now matches its schema (the id is the key; the example is marked as an excerpt).
+  - **R5:** the v1 merge never downgrades an evidence-based status.
+  - **R6:** sitting numbers cannot be reissued, and the concurrent-tab behaviour is stated.
+  - **R7:** code line numbers are dated, with the function names as the reference.
+
+No finding was rejected. None needs a new maintainer decision: the corrections use the approved decisions and proposals, or are editorial.
 
 ---
 

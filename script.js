@@ -143,6 +143,7 @@
     viewOnly: false,     // phones (≤ 640 px): view and inspect only, every editing entry point refuses
     viewOnlyTest: null,  // smoke mode only: forces the view-only state on (true) or off (false)
     learn: { view: 'home' }, // what the Learn workspace shows (section 18)
+    curriculumReport: null, // the TrussCurriculum seal report, kept by init() (Phase 2 milestone 2.1); null if curriculum.js did not load
     touches: new Map(),  // active touch pointers, for pinch zoom
   };
   function S() { return state.s; }
@@ -3049,8 +3050,28 @@
     for (let n = 1; n <= 20; n++) keys.push(n === 1 ? KEYS.backup : `${KEYS.backup}.${n}`);
     for (const k of keys) { try { STORE.removeItem(k); } catch (e) { /* storage unavailable */ } }
   }
+  /**
+   * Seals the curriculum registry once, after every content file has registered (architecture §3.2, step 5.1), and
+   * keeps the report. Nothing is shown to learners in milestone 2.1: the registry holds only planned outlines and
+   * draft prototypes, which learners never see (SP8). A content error must not stop the page, so problems are only
+   * logged; smoke mode reads the report through the test adapter.
+   */
+  function sealCurriculum() {
+    if (typeof TrussCurriculum === 'undefined') { console.warn('TrussLab: curriculum.js did not load; the curriculum registry is unavailable.'); return null; }
+    try {
+      // With physics.js loaded, the seal also checks that every physics experiment's function and scene exist (§4.2).
+      const report = TrussCurriculum.seal(typeof TrussPhysics === 'undefined' ? undefined : { physics: TrussPhysics });
+      if (report.errors.length) console.warn(`TrussLab: the curriculum has ${report.errors.length} content error(s); first: ${report.errors[0].message}`);
+      return report;
+    } catch (e) {
+      console.warn(`TrussLab: the curriculum registry could not be sealed: ${e && e.message ? e.message : e}`);
+      return null;
+    }
+  }
+
   function init() {
     if (SMOKE) clearSmokeKeys();
+    state.curriculumReport = sealCurriculum();
     const session = loadSession(), restored = session.restored;
     if (!restored) state.model = buildExample('pratt');
     // a first visit (no saved session) opens Learn; a returning user gets the workspace they left
@@ -3230,6 +3251,14 @@
       layout: () => layoutName(),
       viewOnly: () => isViewOnly(),
       setViewOnlyForTest(on) { state.viewOnlyTest = on === null ? null : !!on; applyViewOnly(); },
+      // Phase 2 milestone 2.1 (additive): the curriculum seal report, and the unit ids a registry filter selects
+      // ({ learnerVisible: true } for what learners may see; { statuses: ['draft'] } for the prototype drafts).
+      curriculumReport: () => (state.curriculumReport ? JSON.parse(JSON.stringify(state.curriculumReport)) : null),
+      curriculumUnitIds: (filter) => (typeof TrussCurriculum === 'undefined' ? [] : TrussCurriculum.units(filter).map((u) => u.id)),
+      // Phase 2 milestone 2.2 (additive): a unit's text as glossary-linked tokens (any status: smoke mode may open
+      // drafts, SP8), and the term ids a glossary search returns (with { learnerVisible: true } for what learners see).
+      glossaryLinks: (unitId) => (typeof TrussGlossary === 'undefined' ? null : JSON.parse(JSON.stringify(TrussGlossary.linkUnitText(unitId)))),
+      glossarySearch: (query, opts) => (typeof TrussGlossary === 'undefined' ? null : TrussGlossary.search(query, opts).map((t) => t.id)),
     });
   }
 

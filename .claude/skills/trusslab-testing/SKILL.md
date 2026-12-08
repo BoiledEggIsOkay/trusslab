@@ -33,12 +33,20 @@ const out = typeof console !== 'undefined' && console.log ? console.log.bind(con
 ```
 
 - Load extra DOM-free files the same way: `require('../model.js')` under Node, `load('model.js')` under jsc, after `fea-core.js`.
-- Suites: `test/fea-core.test.js` (engine), `test/model.test.js` (`model.js`), `test/education.test.js` (`education.js`: guided build, worked calculations, predictions, free-body diagrams, method of joints, Solver Explorer), `test/design.test.js` (`design.js`: catalogue, checks, sizing, deflection), `test/lessons.test.js` (`lessons.js`: lesson format, worked examples, challenges, progress storage). Each new DOM-free file gets its own suite, loading its dependencies in the `index.html` order.
+- Suites: `test/fea-core.test.js` (engine), `test/model.test.js` (`model.js`), `test/education.test.js` (`education.js`: guided build, worked calculations, predictions, free-body diagrams, method of joints, Solver Explorer), `test/design.test.js` (`design.js`: catalogue, checks, sizing, deflection), `test/lessons.test.js` (`lessons.js`: lesson format, worked examples, challenges, progress storage), `test/curriculum.test.js` (`curriculum.js` and the eight `content/*.js` files: registry, queries, prerequisite graph, visibility, the content lint on mutated copies of the packs built with `TrussCurriculum.create()`, the outlines against `educational-blueprint.md`, the script order in `index.html`), `test/glossary.test.js` (`glossary.js` and the glossary, equation-card and notation rules of the registry, with VS3), `test/physics.test.js` (`physics.js`: vectors, exact unit factors, gravity, scenes, the cross-check of `vec.resultant` against the solver's reactions, VS5 for F-X8). `test/assessment.test.js` (`assessment.js`: rng, generation, checking, sittings, attribution, the evidence-source table, transitions, review scheduling, unit status, the 50-seed item lint, VS5–VS7). Content functions are run with the real `TrussPhysics` in `ctx`; there is no stub. Each new DOM-free file gets its own suite, loading its dependencies in the `index.html` order.
 - `test/model.test.js` covers `model.js`. Its example checks compare against `test/fixtures/examples-baseline.js`, the results captured from the code before milestone 2. That file is a regression baseline: never regenerate it to make a test pass. A deliberate change to an example or to the analysis updates it in the same commit, with the reason.
 - Compare with closed-form or hand-statics references, and write the reference down in a comment. Use relative tolerances: about 1e-14 for direct closed forms, looser only with a stated reason, such as cancellation in a small reaction.
 - Wrap each group of checks in `testCase`, so a crash counts as a failure instead of ending the run.
 - Name a check by what it proves ("member 1 carries -62.5 kN (closed form)"), not by how it is computed.
 - Label a test that records current behaviour, which a later milestone will change on purpose, as "TEMPORARY characterisation test", and name the milestone that replaces it.
+
+### Seeds, clocks and evidence rules (milestone 2.4)
+
+- No test reads the clock or `Math.random`. Every seed and every time is a fixed constant (`T0` plus offsets in whole days or milliseconds); DOM-free code takes `now` and seeds as parameters, so time boundaries are tested exactly (1 ms before and at a due time or the mastery delay).
+- Determinism is shown by repetition (same seed, same sequence or item) and by pinned values of the generator, never by statistics alone; a distribution check is only a sanity check.
+- Run generators across a documented seed sample (`TrussAssessment.lintItems` uses seeds 1–50) and check each instance against a reference written from the definition (1 mm² = 10⁻⁶ m²), not against the item's own answer function.
+- Threshold rules are tested just below and at the boundary, and again with a `config` override to show the value is read from the config (DEC-10). Rules that need slot counts the shipped content lacks use a small stand-in curriculum in the test file; vertical-slice checks use the real sealed registry, and any test-only variant of a real unit is labelled as such.
+- Every progress function is called on a deep-frozen record to prove it returns a new record and never mutates its input.
 
 ### Storage and other browser state in headless tests
 

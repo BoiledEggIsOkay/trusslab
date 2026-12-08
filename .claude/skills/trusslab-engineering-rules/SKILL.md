@@ -17,6 +17,17 @@ TrussLab teaches from the operations its solver really performs. Every number sh
 - The horizontal-extent / maximum-total-displacement ratio (`summary.spanRatio`) is not a design acceptance criterion and must not be used as one. The agreed deflection measure (milestone 10) is the reference-chord measure: δ = |(u_P − u_ref)·n| with u_ref interpolated between two reference nodes A, B and n the unit normal of the original chord, against a limit the user sets (span/ratio or absolute). With no criterion set, serviceability is "not configured": never invent a universal limit. See `references/design-conventions.md` §5.
 - Not modelled: temperature, geometric or material nonlinearity, dynamics, inelastic buckling, connection design, or design-code resistance factors. Self-weight (milestone 4) is lumped as nodal loads, W/2 at each end node; distributed loads are not modelled.
 
+## Where every number comes from (DEC-02, milestone 2.3)
+
+- **Structural numbers come only from `FEA.analyze()`** (through `TrussModel.toAnalysisInput()`): reactions, member forces, stresses, displacements, buckling loads, checks. Never recompute them elsewhere.
+- **Non-structural numbers come only from tested functions in `TrussPhysics` (`physics.js`)**: vector components and resultants, unit conversion factors, weight F_g = m·g, and the closed forms later batches add (springs, friction, moments, centroids). `TrussPhysics` never imitates the truss solver: anything structural (a two-bar hanging load, a spring chain, a one-bar model) is solved with `FEA.analyze()` on a model. Its one structural closed form planned for later, Euler's curve, is cross-checked against the solver (architecture §7.5).
+- **No typed results.** Content, items, worked examples and scenes never present a typed number as a calculation: they compute it through `ctx.TP` or the solver result. The content lint flags typed numbers with more than three significant figures in text.
+- **`TrussPhysics` functions are pure, deterministic and DOM-free**: plain objects in, plain objects out; no randomness, clock or shared state; inputs never mutated. Calculations return `{ ok, inputs, values, kinds, assumptions }` or `{ ok: false, errors: [{ field, msg }] }`; primitives (vector arithmetic, `units.factor`) return plain values and throw on invalid input.
+- **Units and dimensions are explicit.** Values are SI base units with a quantity kind (`TrussCurriculum.QUANTITY_KINDS`); angles in degrees anticlockwise from +x, never radians. Conversions apply the prefix once per power of length (1 mm² = 10⁻⁶ m², 1 mm⁴ = 10⁻¹² m⁴) and are exact powers of ten; incompatible dimensions are refused, never converted.
+- **Inputs are explicit**: g is always passed (standard gravity 9.80665 m/s² is `TrussPhysics.gravity.STANDARD_G`); values for other bodies are approximate and carry a source (DEC-12).
+- **Calculation and formatting stay apart**: `TrussPhysics` and scene builders return numbers and q-tokens; rounding, unit choice and display belong to the page.
+- **Assumptions and limits are stated** with each function (its `assumptions` ids and its doc comment), for example uniform gravity, concurrent forces, a zero resultant having no direction. Motion functions exist only to explain statics (DEC-01).
+
 ## Units and signs
 
 - Calculations, save files and exports use SI base units: m, N, Pa, m², m⁴. The UI converts at the boundary: E in GPa, σ in MPa, A in mm², I in mm⁴, with selectable force and displacement units.

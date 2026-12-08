@@ -319,7 +319,7 @@ Exact checks: architecture §12.4.
 1. **Purpose:** represent the curriculum in software and validate it mechanically.
 2. **Scope:**
    - `curriculum.js` (`TrussCurriculum`, architecture §2.1, §4);
-   - the eight `content/*.js` files holding domain records and **outlines** of all 76 units (`status: 'planned'`: ids, titles, tiers, archetypes, prerequisites, taught concept ids; no lesson text);
+   - the eight `content/*.js` files holding domain records and **outlines** of all 76 units (`status: 'planned'`: ids, titles, tiers, archetypes, prerequisites; no lesson text). *Maintainer decision E4 (2026-12-07):* taught concept ids are not pre-generated; each content batch adds the concept records it first teaches, so outlines start with `teaches: []` (architecture §4.2);
    - the prototype `draft` records of O1, O2 and F1 (vertical slice; architecture §12.4), as far as the registry needs them;
    - script tags;
    - the lint.
@@ -384,6 +384,7 @@ Exact checks: architecture §12.4.
 5. **Work:**
    - `loadProgressV2`, `saveProgressV2` with numbered backups (reusing `TrussModel.backupUnreadable`), newer-version refusal, verified write, `mergeV1` (additive and idempotent), `normaliseProgressV2`;
    - verify in Chrome, Safari and Firefox whether `file://` pages share a storage origin, and document it (architecture §10.5);
+   - the stored reinforcement run counters `ConceptProgress.runs = { fail, ok }` (maintainer decision on review E3 of milestone 2.4, 2026-12-07; definition in architecture §9.5): updated once per record by `assessment.js`, derived once by `normaliseProgressV2` for records without them, never changed by saving or merging, never shown to learners;
    - *(revision 3)* until 2.6, the existing lesson UI keeps writing `trusslab.learn.v1` exactly as today. It is the only progress the UI shows. The start-up merge absorbs those facts. The new code never calls the v1 `saveProgress`, and never passes a v2 key to a v1 function (architecture §10.4).
 6. **Engineering risks:**
    - data loss on failure paths;
@@ -397,6 +398,7 @@ Exact checks: architecture §12.4.
    - rollback scenario;
    - size budget ≤ 512 KB at full synthetic use, with sitting records and every optional field present (architecture §10.2);
    - an open sitting survives a write and re-read, and the sitting counters never decrease;
+   - the run counters (review E3): a record without `runs` is migrated once; reload, save and merge never change them; one correct review, seven practice answers and a second correct review clear the flag; the `clearAfterCorrect` and `reinforceAfterFailures` boundaries;
    - HC; BC (user keys unchanged, including `trusslab.learn.v2` and its backups).
 8. **Review:** both agents.
 9. **Acceptance:** HC, BC, FE; every case of the failure matrix is a named check that passes (each asserts that the stored v1 text and the last good v2 text, or its numbered backup, still exist byte-for-byte); the suite is seen to fail on scratchpad copies with (a) the read-back verification removed, (b) a write after a failed read allowed, and (c) `mergeV1` not recording what it absorbed (non-idempotent); the smoke test lists `trusslab.learn.v2` among the user keys it checks; the headless part of VS9 (a v2 record written, read back and normalised to the same state).

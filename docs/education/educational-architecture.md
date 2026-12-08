@@ -20,6 +20,16 @@
 - *The physics notation was corrected: F_g = m·g for weight, and static friction |F_s| ≤ μ_s·F_N (§6.5, §7.3).*
 - *Illustrative code was made valid JavaScript (§2.2).*
 
+*Revision 5 (milestones 2.1 and 2.2, 2026-12-07; maintainer decisions recorded). Changes made:*
+
+- *Concept ids are created incrementally (E4): a concept's record is added by the content batch that first teaches it; unit outlines start with `teaches: []` (§4.2).*
+- *Archetype rule: one primary `archetype` per unit, optional `secondaryArchetypes`; the archetype guides, it is not a template (§4.2).*
+- *The registry API as implemented, with its additions (§2.1), and the division of glossary work between the registry and `TrussGlossary` (§2.3).*
+
+*Revision 6 (milestone 2.3, 2026-12-07). `TrussPhysics` as implemented (§7.3): primitives and result-contract functions, `units.areaScale` and the `{ value, from, to }` form of `units.convert` for F-X8, the scene builders, the physics resolution at seal and the DEC-01 lint.*
+
+*Revision 7 (milestone 2.4, 2026-12-07). `TrussAssessment` as implemented (§2.5, §9): `check` takes the content `ctx` as an optional fifth argument; sitting slots also keep the first submission's `hints`, `signature` and `misconception`, which the dependent evidence of §9.4.3 needs when the sitting closes; the helpers `config`, `requiredLevel`, `optionOrder`, `prompt`, `sittingView` and `lintItems` (the 50-seed item lint); the signed numeric rule inside the zero band, and unit slips judged by the relative tolerance only (§9.2); presentation seeds and stored run counters as decided by the maintainer after the milestone's review (§9.4.2, §9.5).*
+
 ## 0. Status, authority and how to read this document
 
 Four documents describe the education programme. They must not contradict one another:
@@ -153,6 +163,20 @@ All new DOM-free modules use the wrapper of `fea-core.js` and `model.js`: depend
 
 `register()` never throws on content errors. It records them, so one faulty content file cannot stop the page, and `seal()` reports them. It throws only on misuse (registering after sealing).
 
+**As implemented (milestones 2.1–2.2; additions approved by the maintainer, revision 5).** Errors and warnings are `{ code, where, field, id, message }`; `seal()` returns `{ errors, warnings, stats, sealed }`, frozen, and is idempotent. Additions to the API above, all DOM-free and deterministic:
+
+| Function | Behaviour |
+|---|---|
+| `create()` | A fresh, empty, unsealed registry with the same API (tests and headless lint; the page uses the global one) |
+| `validate({ ctx })` | With a `ctx` (§3.4), also runs every worked-example `compute` and structural `build` and checks their results; without one, it checks structure only. `stats.functionsRun` says which |
+| `isLearnerVisible(unit)` | The SP8 predicate used by `units({ learnerVisible: true })`: `ready` units and active legacy units. `learnerVisible` is applied after every other filter, so no filter can widen it |
+| `resolve(id)` | Returns an **array** of current ids: `[id]` for a registered id, the (recursive) `supersededBy` ids for a retired unit, `[]` for an unknown id |
+| `recommendNext` | "Critical-path order" is: MVP units first, then Core, Adv, Enr, each tier in topological order (ties by domain order, then unit order) |
+| `parseMarkup(text)`, `termRefs(text)` | The canonical `[[term]]` parser (§6.4), shared by the lint and `TrussGlossary.parse` |
+| `checkDimensions(statement, kinds)` | The dimension algebra on an equation statement (§6.2, §12.1) |
+| `longNumbers(text)` | Numbers typed with more than three significant figures (content-authoring-standard §F) |
+| `QUANTITY_KINDS`, `DOMAIN_IDS`, `DOMAIN_FILES`, `isSealed()`, `report()`, `experiments()` | Constants and small accessors |
+
 ### 2.2 Domain content files `content/*.js` (new; DEC-03 adopted; location and names approved, SP1)
 
 | File (SP1) | Domain | Units |
@@ -200,7 +224,7 @@ A subfolder keeps the root readable: it would otherwise hold 18 `.js` files. `ch
 | Aspect | Specification |
 |---|---|
 | Purpose | Term and equation logic over the registry |
-| Responsibilities | Parse the `[[term]]` and `[[term\|text]]` markup; link the first occurrence per unit; check that terms are prerequisite-aware; search and filter; resolve related terms and equation-card variables; provide the notation table |
+| Responsibilities | Parse the `[[term]]` and `[[term\|text]]` markup; link the first occurrence per unit; check that terms are prerequisite-aware; search and filter; resolve related terms and equation-card variables; provide the notation table. *As implemented (2.2):* the records and every lint rule live in the registry, which must seal without `glossary.js` and cannot depend on it (load order); `TrussGlossary` reads the registry, uses its parser (`parseMarkup`) and its dimension algebra, and `usageErrors(unitId)` is the registry's seal lint filtered to the unit's term and card usage. Additions: `unitBlocks(unitId)` (the unit's texts in display order, used by `linkUnitText` when no blocks are given), `notationTable()`, `bind(registry)` (a glossary over another registry, for tests), and `search(query, { learnerVisible: true })` (only terms whose introducing unit learners may see, SP8). `[[id]]` without display text shows the term's name with a lower-case first letter, unless the name starts with an abbreviation ("SI unit"); a proper noun ("Young's modulus") is written `[[id|Young's modulus]]` |
 | Public API | `parse(text)` → an array of tokens, each either `{ t: 'text', v }` or `{ t: 'term', id, v }`; `linkUnitText(unitId, blocks, {linked: Set})` → tokens with `first: true` on first occurrences; `usageErrors(unitId)` (lint); `term(id)`, `search(query, {domain, metIn: Set, before: unitId})`, `related(id)`, `equationCard(id)` (variables resolved to terms, units and quantity kinds), `symbolMeanings(symbol)`, `describeUnit(kind)` (SI unit and display units) |
 | Dependencies | `TrussCurriculum` |
 | DOM | No |
@@ -227,7 +251,7 @@ Specified in §9.
 | Aspect | Specification |
 |---|---|
 | Purpose | Objective checking, deterministic generation, evidence and mastery rules, review scheduling |
-| Public API | `rng(seed)`; `generate(item, seed)`; `check(item, params, answer, config)` → verdict; `DEFAULT_CONFIG`; `recordIntroduced(progress, conceptIds, now)` → new progress; `startSitting(progress, { unit, kind }, curriculum, config, now, seed)` → `{ progress, sittingId }`; `recordAttempt(progress, attempt, curriculum, config, now)` → new progress; `closeSitting(progress, sittingId, curriculum, config, now)` → `{ progress, outcome }`; `abandonSitting(progress, sittingId, now)`; `conceptState(progress, conceptId, config, now)`; `unitStatus(progress, unitId, curriculum, config)`; `dueReviews(progress, now, config)`; `reviewSet(progress, curriculum, now, config, { size, focusUnit })`; `skip(progress, unitId, now)`. A test-out is a sitting of kind `'test-out'` (§9.4.1). *(Revision 4: the sitting functions replace the earlier `testOut(progress, unitId, results, now, config)`.)* |
+| Public API | `rng(seed)`; `generate(item, seed)`; `check(item, params, answer, config, ctx)` → verdict (`ctx`, revision 7: the content ctx of §3.4, at least `{ TP }`; `check` adds `params` and `near`); `DEFAULT_CONFIG`; `recordIntroduced(progress, conceptIds, now)` → new progress; `startSitting(progress, { unit, kind }, curriculum, config, now, seed)` → `{ progress, sittingId }`; `recordAttempt(progress, attempt, curriculum, config, now)` → new progress; `closeSitting(progress, sittingId, curriculum, config, now)` → `{ progress, outcome }`; `abandonSitting(progress, sittingId, now)`; `conceptState(progress, conceptId, config, now)`; `unitStatus(progress, unitId, curriculum, config)`; `dueReviews(progress, now, config)`; `reviewSet(progress, curriculum, now, config, { size, focusUnit })`; `skip(progress, unitId, now)`. A test-out is a sitting of kind `'test-out'` (§9.4.1). *(Revision 4: the sitting functions replace the earlier `testOut(progress, unitId, results, now, config)`.)* Helpers added in revision 7: `config(overrides)` (merges and validates `DEFAULT_CONFIG` overrides), `requiredLevel(unit, conceptId, config, { extension })`, `optionOrder(item, seed)` (options or steps shuffled with the instance seed), `prompt(item, params)`, `sittingView(progress, sittingId)` (what the page may show: results only once a sitting is completed, at once for `legacy-check`) and `lintItems(curriculum, ctx, { seeds })` (the item lint of §9.1 over 50 seeds, run by the tests; the registry cannot run it because it loads before `assessment.js`) |
 | Dependencies | `TrussCurriculum` (item and concept metadata; also passed as a parameter for testing) |
 | DOM | No. Storage is not touched here |
 | Tests | `test/assessment.test.js` |
@@ -426,7 +450,7 @@ IDs are unique across all packs: a duplicate is a seal error, and the first regi
 | `id` | R | one of `'T1'` … `'T8'` | Blueprint §6.3 |
 | `name` | R | string | Display name |
 | `sections` | R | section kind[] | The default order of section kinds |
-| `requiredSections` | R | section kind[] | Kinds that a `ready` unit of this archetype must contain. For example, T5 requires `predict`, `explore` and `explain` |
+| `requiredSections` | R | section kind[] | Kinds that a `draft` or `ready` unit of this archetype must contain, in any order. *As implemented (2.1):* derived from content-authoring-standard §B: a stage is required as a kind only where that kind is the stage's one representation; `connect` is always required; `formalise` and `apply` never are, but T2–T6 (whose order includes stage 5) need a `formalise` or an `explain` section. T1: situation, predict, explore, explain, name, connect, check. T2: situation, predict, name, explain, worked, practice, connect, check. T3: situation, name, worked, practice, connect, check. T4: situation, explain, name, worked, practice, connect, check. T5: situation, predict, explore, explain, name, worked, practice, connect, check. T6: situation, worked, explore, explain, connect, check. T7: situation, name, explore, explain, connect, check. T8: situation, practice, explain, connect, check |
 
 **Level** (built in): 1 recognition, 2 single-step, 3 multi-step, 4 transfer (blueprint §9.3).
 
@@ -465,12 +489,13 @@ IDs are unique across all packs: a duplicate is a seal error, and the first regi
 | `tier` | R | one of `'MVP'`, `'Core'`, `'Adv'`, `'Enr'` | The *earliest* tier at which the unit appears. A split-tier unit carries its later material in `extension` (blueprint §4.10b; roadmap §11.4) |
 | `tierNote` | R if `extension` is present | string | For example "MVP (count), Core (nuance)", as in the blueprint |
 | `extension` | O | `{ tier, teaches, status, check }` | The later-tier part of a split-tier unit. `tier` is later than the unit's `tier`. `teaches` lists the concepts the part adds. `status` is a content status (below), independent of the unit's own status. `check` (R when `status` is `'ready'`) is `{ items: id[] }`, the extension's own check: 2–6 items, covering every concept in `extension.teaches` at its required level, all with `part: 'extension'`. Extension items never appear in the unit's `check` or `testOut` (lint), so the base check is unchanged when the extension is added. Extension concepts are demonstrated only by an `extension-check` sitting (§9.4.1). Sections, objectives and items of the part carry `part: 'extension'`, and learners see them only when `extension.status` is `'ready'`. A `uses` entry anywhere that names an extension concept requires that extension to be `ready` (lint). Unit completion never depends on the extension (§9.7) |
-| `archetype` | R | one of `'T1'` … `'T8'` | Blueprint §6.3 |
+| `archetype` | R | one of `'T1'` … `'T8'` | Blueprint §6.3. Exactly one **primary** archetype (maintainer decision, revision 5). It guides the teaching approach and is not a template: the lint requires only its `requiredSections`, in any order, and never restricts further sections, experiments or item types |
+| `secondaryArchetypes` | O | archetype id[] | Other approaches the unit also uses, when genuinely useful. Distinct from the primary and from each other |
 | `status` | R | one of `'planned'`, `'draft'`, `'ready'`, `'retired'` | Content status (meaning in `content-authoring-standard.md` §K). Learners see only `ready` units and active (not retired) legacy units (SP8). Smoke mode may open `draft` units through the adapter (§12.4) |
 | `supersededBy` | R if `retired` | unit id[] | The units that replace it |
 | `requires` | R | unit id[] | Hard prerequisites. They equal blueprint §5.3, checked against a test fixture. The graph over `requires` and `recommends` is acyclic. A `ready` unit's hard prerequisites are `ready`, or covered by an active legacy unit (roadmap gate 4) |
 | `recommends` | R | unit id[] (may be empty) | Soft prerequisites (blueprint §5.3) |
-| `teaches` | R | id[] | Concepts introduced in the unit's base part. At least one for a `ready` curriculum unit. Always empty for a legacy unit |
+| `teaches` | R | id[] | Concepts introduced in the unit's base part. At least one for a `ready` curriculum unit. Always empty for a legacy unit. **Concept ids are created incrementally (maintainer decision E4, revision 5):** a concept gets its stable, globally unique id when it is first taught; the content batch that first teaches it adds the concept record, and later units reference it in `uses`. Unit outlines (`planned`) start with `teaches: []` |
 | `uses` | R | id[] | Concepts from earlier units that the unit relies on. Each is taught by an ancestor of the unit in the combined hard and soft graph (`isBefore`) |
 | `objectives` | R | Objective[] | At least one. Every taught concept appears in at least one objective |
 | `misconceptions` | R | id[] (may be empty) | Each resolves, and has the unit as `refutedIn` |
@@ -745,7 +770,7 @@ Rules marked † in the standard are checked mechanically by the content lint (�
 |---|---|---|---|
 | `id` | R | id | `eq.` + kebab-case |
 | `statement` | R | string | Plain-text mathematics (`P_cr = π²·E·I/(K·L)²`), in the notation of §6.5 |
-| `variables` | R | `[{ symbol, notationId?, term, kind, note }]` | Every symbol in `statement` is listed. Every `term` resolves, and `kind` matches the term's units (lint). `notationId` is required when the symbol has more than one meaning (§6.5) |
+| `variables` | R | `[{ symbol, notationId?, term, kind, note }]` | Every symbol in `statement` is listed. Every `term` resolves, and `kind` matches the term's units (lint). `notationId` is required when the symbol has more than one meaning (§6.5), and its record names the variable's term. *Revision 5:* a variable's term must have a unit kind, except for a unit symbol in a unit identity (m, mm in 1 mm² = 10⁻⁶ m²), which names a notation record with `isUnit: true`; its `kind` is the quantity the unit measures |
 | `plain` | R | Text | The physical relationship, in words |
 | `why` | R | `{ sketch: Text, derivation?: Text }` | Why the equation holds: a sketch for Guided mode, and an optional full derivation |
 | `assumptions` | R | Text[] | — |
@@ -868,6 +893,14 @@ Motion functions (`newton`, `kinematics`) cover net force, F = m·a and constant
 | `scenes.*` | Scene descriptions (§7.4) | All N-sim experiments |
 
 Functions are added in the milestone that first needs them. Milestone 2.3 ships `vec`, `units`, `gravity` and `scenes` for those; later batches add the rest.
+
+**As implemented in milestone 2.3 (revision 6).**
+
+- *Two kinds of function.* Primitives return plain values and throw a `TypeError` or `RangeError` on invalid input, so a mistake inside a content function surfaces in the lint: `vec.fromPolar({ F, angleDeg })` → `{ x, y }`, `vec.add(vectors)`, `vec.sub(a, b)`, `vec.scale(v, k)` (multiplying a vector by a number, F3), `vec.magnitude(v)`, `vec.angleDeg(v)` (in (−180°, 180°], exact on axes and diagonals; a zero vector throws: it has no direction), and `units.factor(from, to)` (a number, so `factor('mm^2', 'm^2') === 1e-6`). Calculations return the contract of §7.1: `vec.components({ F, angleDeg })` → `Fx`, `Fy`; `vec.resultant(forces)` (forces as `{ F, angleDeg }` or `{ Fx, Fy }`) → `Rx`, `Ry`, `R`, `angleDeg` and, for each force i, `Fi`, `FiangleDeg` (as entered) and `Fix`, `Fiy`. Forces that balance, R ≤ 1e-12·Σ|Fᵢ| (far above the rounding of the component sums), are reported as R = 0 with no `angleDeg`; `units.convert(value, from, to)` or `units.convert({ value, from, to })` → `value` (correctly rounded: divided by an exact 10ⁿ for a negative exponent), `factor`; `units.areaScale({ side })` (F-X8 stage 1) → `side`, `area`, `lengthFactor`, `areaFactor`, `squaresPerSide`, `squares`; `gravity.weight({ m, g })` → `Fg`, `m`, `g`.
+- *`units.parse(unitText)`* → `{ ok, text, exp10, dim: { M, L, T } }`. Supported: m, g, s, N, Pa, J with the prefixes G, M, k, m, µ (F1), and the tonne t (no prefix); products with · or *, one /, powers as `^n` or superscripts. Every factor is an exact power of ten, computed from integer exponents. Units outside SI (inch, foot) and centimetres are not defined: no unit needs them yet.
+- *`gravity.BODIES`*: `earth` (standard gravity, a conventional value), `moon` 1.62 m/s² and `mars` 3.73 m/s² (mean surface gravity), each `{ name, value, approximate: true, source }` with a DEC-12 source (NASA NSSDCA fact sheets, accessed 2026-12-07).
+- *Scenes*: `scenes.forceArrowsScene(result, { showResultant })` (F-X1, F-X5), `scenes.massWeightScene(result, { body, refForce })` (F-X2; the arrow is scaled by F_g against `refForce` and omitted when F_g = 0), `scenes.areaScalingScene(result)` (F-X8). Each returns null for a failed result.
+- *Seal*: `TrussCurriculum.seal({ physics: TrussPhysics })` (as `script.js` calls it) checks that every physics experiment's `fn` and `scene` exist; the lint refuses a `kinematics.*` function in an experiment not attached only to F4 and F7 (DEC-01, §7.2).
 
 ### 7.4 Scene descriptions
 
@@ -1121,8 +1154,8 @@ Items of type `prediction` and `explain` never appear in a `check` or `testOut` 
 
 ### 9.2 Checking
 
-- **Numeric.** With the correct answer `c` and the answer `a`, both in SI: correct if `|a − c| ≤ max(rel·|c|, absShare·ref)`. Here `ref` is the item's reference magnitude. Every solver-sourced item must declare it, normally `result.summary.Fref` as `checkJointAnswers` uses; the lint enforces this. Closed-form items may default to `|c|` only when `c ≠ 0`; an item whose answer can be zero must declare `ref`. This is needed because the solver returns raw forces (for example 1e-12 N for a zero-force member), so a learner's correct 0 must be accepted. Defaults: rel 0.01, absShare 0.001. With `sign: 'signed'`, the verdict separates `sizeOk` and `signOk` (the existing "right size, wrong sign" feedback).
-- **Unit errors.** Skipped when `|c| ≤ absShare·ref` (no meaningful ratio). Otherwise, if `a/c` (or its magnitude) is within the tolerance of 10^k for k ∈ {±3, ±6, ±9, ±12}, the verdict adds `unitSuspect: k` and the feedback names the likely conversion (mm² vs m², kN vs N, MPa vs Pa).
+- **Numeric.** With the correct answer `c` and the answer `a`, both in SI: correct if `|a − c| ≤ max(rel·|c|, absShare·ref)` (for `sign: 'magnitude'`, `||a| − |c||`). Here `ref` is the item's reference magnitude. Every solver-sourced item must declare it, normally `result.summary.Fref` as `checkJointAnswers` uses; the lint enforces this. Closed-form items may default to `|c|` only when `c ≠ 0`; an item whose answer can be zero must declare `ref`. This is needed because the solver returns raw forces (for example 1e-12 N for a zero-force member), so a learner's correct 0 must be accepted. Defaults: rel 0.01, absShare 0.001. With `sign: 'signed'`, the verdict separates `sizeOk` and `signOk` (the existing "right size, wrong sign" feedback). Inside the zero band `|c| ≤ max(…)` the sign carries no meaning: `signOk` is `null` and `sizeOk` equals the verdict (revision 7).
+- **Unit errors.** Skipped when `|c| ≤ absShare·ref` (no meaningful ratio). Otherwise, if `a/c` (or its magnitude) is within the relative tolerance `rel` of 10^k for k ∈ {±3, ±6, ±9, ±12} (revision 7: the absolute floor is not scaled), the verdict adds `unitSuspect: k` and the feedback names the likely conversion (mm² vs m², kN vs N, MPa vs Pa).
 - **Signatures** are evaluated in order, **only after an incorrect verdict**. The first match gives targeted feedback and attribution. A correct answer never matches a signature. Generators must avoid parameters for which a signature's value equals the correct answer within the tolerance; the lint checks this over its 50 seeds (revision 4).
 - **Choice:** the selected option. Its `misconception` tag is attributed when wrong.
 - **Order:** exact sequence match. Positions are reported for feedback.
@@ -1204,7 +1237,7 @@ Unanswered slots cannot occur in a completed sitting. Slots that test other conc
 | `startedAt` | R | number (epoch ms) | — |
 | `closedAt` | R | number or `null` | `null` while open |
 | `seed` | R | integer | The sitting seed |
-| `slots` | R | `[{ item, alt, seed, answered, ok, finalHint, level }]` | `alt` is `null` when there is no phone alternative. `answered` is `null` until the first submission, then the id of the item answered (`item` or `alt`); `ok`, `finalHint` and `level` are that submission's verdict, hint use and item level (`null` until answered). Evaluation uses only these fields |
+| `slots` | R | `[{ item, alt, seed, answered, ok, finalHint, level, hints, signature, misconception }]` | `alt` is `null` when there is no phone alternative. `answered` is `null` until the first submission, then the id of the item answered (`item` or `alt`); `ok`, `finalHint` and `level` are that submission's verdict, hint use and item level, and `hints`, `signature` and `misconception` its hint count and matched signature or misconception tag (all `null` until answered; the last three added in revision 7 for the dependent evidence of §9.4.3). Evaluation uses only these fields |
 | `outcome` | R if `completed` | `{ demonstrated: id[], passed: boolean }` | `demonstrated` lists the concepts demonstrated by this sitting. `passed` is true when every concept was demonstrated (`check`, `test-out`, `extension-check`), or when every slot was correct (`legacy-check`) |
 
 Trimming: every open sitting is kept, plus the most recent `maxClosedSittingsKept` closed sittings per unit and kind (default 1). Attempts keep their `sittingId` after their sitting record is trimmed, and the counters prevent reuse.
@@ -1218,7 +1251,7 @@ An answer to an item is recorded once per concept that it gives evidence to (§9
 | `item` | R | item id | The item actually answered (a slot's `item` or `alt`) |
 | `sittingId` | R | string or `null` | The sitting, or `null` outside sittings |
 | `at` | R | number (epoch ms) | Supplied by the UI clock (`now`) |
-| `seed` | R | integer or `null` | `null` for fixed items. For merged v1 facts, `null` |
+| `seed` | R | integer or `null` | In a sitting, the slot seed. Outside a sitting, for a generated item, the presentation seed of the instance the learner saw (required); for a static item, `null` or the seed the page used to order its options. Merged v1 facts: `null`. *(Maintainer decision on review E2 of milestone 2.4, 2026-12-07; see "Presentation seeds" below.)* |
 | `ok` | R | boolean | The verdict. For a signed numeric item, `ok` needs both size and sign |
 | `first` | R | boolean | In a sitting: the first submission for the slot. Outside a sitting: the first submission of this item instance (same item and seed). Merged v1 facts: `false` |
 | `hints` | R | integer ≥ 0 | Hints shown before the submission |
@@ -1227,6 +1260,12 @@ An answer to an item is recorded once per concept that it gives evidence to (§9
 | `via` | R | one of `'unit'`, `'test-out'`, `'review'`, `'dependent'`, `'practice'`, `'prediction'`, `'legacy'`, `'v1'` | The evidence source (table in §9.4.4) |
 | `signature` | O | string | The matched signature id |
 | `misconception` | O | id | The misconception tag of the chosen option or matched signature |
+
+**Presentation seeds** (maintainer decision on review E2 of milestone 2.4, 2026-12-07).
+
+- A generated item answered outside a sitting keeps the seed of the instance the learner saw; `recordAttempt` refuses it without one. Answers in a sitting use the slot seed.
+- The item id and the seed reproduce the instance exactly: the generator (`rng`, mulberry32) is pinned by a test, and a change of an item's meaning creates a new item id (roadmap gate 3), so no separate generator version is stored. A recorded attempt keeps its own verdict and level, and is never re-judged by regenerating the item.
+- A static (non-generated) item needs no seed. Outside a sitting, `first` is the first submission of the instance (item, seed). For a static review without a seed it is decided per review round: the answer is first when the concept is due for review at that time, or when the item was not reviewed since the concept's last review. An immediate retry after feedback is therefore a repeat, and the same static item in a later round counts.
 
 Example record (valid JavaScript):
 
@@ -1305,6 +1344,17 @@ State per concept, recomputed by `recordAttempt` and `closeSitting`, and stored 
 | any state below demonstrated | demonstrated | A completed `check` or `test-out` sitting of the unit that teaches the concept (or an `extension-check` sitting, for an extension concept) demonstrates it (§9.4.1). Sets `demonstratedAt` and `demonstratedIn` (the sitting id), and starts the review schedule |
 | demonstrated | mastered | One mastery-eligible record (§9.4.3): a correct `review` or `dependent` record, first submission, without the final hint, at least `masteryMinDelayDays` after `demonstratedAt`. Sets `masteredAt` |
 | demonstrated or mastered | + needs reinforcement (flag) | `reinforceAfterFailures` failed `review` or `dependent` records in a row, or a wrong option or signature tagged with one of the concept's misconceptions (any source except `prediction`, `legacy` and `v1`). The flag is informational, not a penalty: it puts the concept into review. It is cleared by `clearAfterCorrect` consecutive correct `review` or `dependent` records |
+
+**Stored run counters** (maintainer decision on review E3 of milestone 2.4, 2026-12-07; implemented in milestone 2.5). In 2.4 the two runs of the reinforcement rule are read from the kept attempts, which are shared by every source and trimmed to `maxAttemptsKept`, so many practice records between two review records can hide the earlier one. Milestone 2.5 stores the minimum instead, `ConceptProgress.runs = { fail, ok }`, updated by `recordAttempt` and `closeSitting` once per record they add, and never by reading, saving, normalising or merging:
+
+- a *qualifying record* is a `review` or `dependent` record with `first: true` on a demonstrated or mastered concept, at or after `demonstratedAt`;
+- `fail` counts the qualifying records with `ok: false` in a row; a correct qualifying record (with or without the final hint) resets it to 0;
+- `ok` counts the qualifying records with `ok: true` and no final hint in a row; a failed qualifying record, a correct one with the final hint, or a misconception tag of the concept from a source that may set the flag (§9.4.4) resets it to 0;
+- records of other sources neither count nor reset (apart from the misconception tag);
+- a record without `runs` is given them once, derived from its kept attempts, by `normaliseProgressV2`. A record that has `runs` is never re-derived, so repeated loads, saves and merges cannot count a record twice. `v1` records do not qualify, so `mergeV1` never changes them;
+- the counters are internal: they are never shown to learners, and are not a streak (blueprint §9.6).
+
+2.5 adds migration, reload and boundary tests for the case of review E3: one correct review, seven practice answers, then a second correct review clears the flag.
 
 States never move backwards: an earlier demonstration remains a fact. Reinforcement is a flag, not a downgrade. Nothing is locked behind mastery: later units open whatever the state (blueprint §10.4). **Changing thresholds** (a new profile after the pilot, DEC-10) applies to future transitions only. The profile id stored in progress records which rules produced past states.
 

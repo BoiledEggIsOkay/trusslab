@@ -379,7 +379,7 @@ A unit's `status` (architecture §4.2):
 
 | State | Meaning | Learners see it | Who sets it |
 |---|---|---|---|
-| `planned` | Outline only: ID, title, tier, archetype, prerequisites, taught concepts | No | Milestone 2.1 (the outlines) |
+| `planned` | Outline only: ID, title, tier, archetype, prerequisites. Taught concepts are added by the content batch that first teaches them (maintainer decision E4) | No | Milestone 2.1 (the outlines) |
 | `draft` | Being written or reviewed; it may be incomplete, and it is not accuracy-reviewed | No. Smoke mode may open it for testing (SP8) | The author |
 | `ready` | Passed every step below; approved | Yes | The author, only after step 9, in the milestone that the maintainer approves |
 | `retired` | Replaced (`supersededBy`); kept so that IDs and evidence resolve | No (legacy units: shown until retired) | A retirement or correction milestone |

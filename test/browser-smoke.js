@@ -235,6 +235,51 @@
     check('the status pill reports a solved model', !/UNSTABLE|Cannot/.test(text('#statusPill')), text('#statusPill'));
   });
 
+  scenario('Curriculum registry: sealed at start-up with no errors; drafts and outlines hidden from learners', async () => {
+    const r = T.curriculumReport();
+    must('start-up sealed the curriculum registry (curriculum.js and the content files loaded)', r && r.sealed, 'no seal report');
+    check('the seal report has no errors (SR)', r.errors.length === 0, r.errors.slice(0, 3).map((e) => e.message).join(' / '));
+    check('the registry holds 76 units in 8 domains', r.stats.units === 76 && r.stats.domains === 8, JSON.stringify(r.stats));
+    check('physics.js loaded, so the seal also resolved every physics experiment\'s function and scene (milestone 2.3)', r.stats.physicsChecked === true);
+    check('learners see no unit yet: every unit is a planned outline or a draft (SP8)', T.curriculumUnitIds({ learnerVisible: true }).length === 0, T.curriculumUnitIds({ learnerVisible: true }).join(','));
+    check('the prototype drafts O1, O2 and F1 are reachable through the explicit draft query', T.curriculumUnitIds({ statuses: ['draft'] }).join() === 'O1,O2,F1', T.curriculumUnitIds({ statuses: ['draft'] }).join());
+    check('no prototype prose appears anywhere on the page', !/Prototype placeholder/.test(document.body.textContent));
+  });
+
+  scenario('Glossary: the slice\'s terms link on the page\'s own registry; draft and planned terms stay hidden from learners', async () => {
+    const links = T.glossaryLinks('F1');
+    must('glossary.js loaded (TrussGlossary is available)', links !== null, 'no TrussGlossary');
+    const terms = [].concat(...links.map((b) => b.tokens)).filter((t) => t.t === 'term');
+    check('every [[term]] of the F1 draft resolves (VS3, smoke access to a draft)', terms.length > 0 && terms.every((t) => !t.unknown), terms.filter((t) => t.unknown).map((t) => t.id).join(','));
+    check('each term is linked once: only its first occurrence is marked first', new Set(terms.filter((t) => t.first).map((t) => t.id)).size === terms.filter((t) => t.first).length);
+    check('a learner-visible glossary search finds nothing yet (SP8)', T.glossarySearch('', { learnerVisible: true }).length === 0, T.glossarySearch('', { learnerVisible: true }).join(','));
+    check('the unfiltered search (smoke and authors only) reaches the draft term', T.glossarySearch('quantity')[0] === 'quantity');
+    check('no seed or prototype glossary prose appears anywhere on the page', !/Seed placeholder|Prototype placeholder/.test(document.body.textContent));
+  });
+
+  // Milestone 2.4: the DOM-free assessment engine, run on the page's own sealed registry and TrussPhysics. It stores
+  // nothing (progress v2 storage is milestone 2.5), so the check is that it loads in the classic-script order, gives
+  // the same verdicts as headlessly, and writes no progress key.
+  scenario('Assessment: assessment.js loads after the registry and evaluates the slice\'s items without storing anything', async () => {
+    const TA = window.TrussAssessment, TC = window.TrussCurriculum, TP = window.TrussPhysics;
+    must('assessment.js loaded (TrussAssessment is available, with the provisional DEC-10 profile)', !!TA && typeof TA.check === 'function' && TA.DEFAULT_CONFIG.profile === 'provisional-2026-11', 'no TrussAssessment');
+    must('the registry and TrussPhysics are available to it', !!TC && TC.isSealed() && !!TP);
+    const keysBefore = Object.keys(window.localStorage).sort().join('|');
+    const q2 = TC.item('F1.q2'), p = TA.generate(q2, 12), ctx = { TP };
+    const right = TA.check(q2, p, p.areaMm2 * 1e-6, null, ctx), slip = TA.check(q2, p, p.areaMm2 * 1e-3, null, ctx);
+    check('F1.q2 accepts the right answer and flags a 10³ slip with unitSuspect and the linear-factor signature (VS5 on the page)', right.ok && !slip.ok && slip.unitSuspect === 3 && slip.signature === 'linear-factor');
+    let s = TA.startSitting(null, { unit: 'O2', kind: 'test-out' }, TC, null, 1764547200000, 31);
+    let prog = s.progress;
+    s.progress.sittings[s.sittingId].slots.forEach((sl, i) => {
+      const it = TC.item(sl.item);
+      const v = TA.check(it, TA.generate(it, sl.seed), it.options.find((o) => o.correct).id, null, ctx);
+      prog = TA.recordAttempt(prog, { item: it.id, sittingId: s.sittingId, ok: v.ok }, TC, null, 1764547200000 + (i + 1) * 60000);
+    });
+    const closed = TA.closeSitting(prog, s.sittingId, TC, null, 1764550800000);
+    check('an O2 test-out sitting on the page\'s registry records O2 as tested-out (VS7 on the page)', closed.outcome.passed && TA.unitStatus(closed.progress, 'O2', TC) === 'tested-out');
+    check('the engine wrote nothing to storage (no key added or removed; no progress v2 key exists)', Object.keys(window.localStorage).sort().join('|') === keysBefore && !Object.keys(window.localStorage).some((k) => /learn\.v2/.test(k)));
+  });
+
   scenario('Examples menu', async () => {
     await loadExample('aframe');
     const m = model();

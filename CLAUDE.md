@@ -6,6 +6,8 @@ TrussLab is a browser app for linear-elastic analysis of 2D pin-jointed trusses 
 
 Load the matching project skill before you start (the skill list describes each one); they hold the detail this file only summarises. `frontend-design` is Anthropic's general design skill, vendored unmodified under Apache 2.0 (source, commit and hashes in its `UPSTREAM.md`): read it through `trusslab-ui-design`, which takes precedence for TrussLab, and never edit the vendored files. The education and design logic (milestones 7–11) is covered by `trusslab-architecture` (files, globals, the result-hiding and view-only rules) and `trusslab-engineering-rules` (what they may compute and show).
 
+Educational expansion: `docs/education/` is authoritative. The blueprint says what is taught, the architecture how it runs in software (schemas, assessment and mastery rules, persistence), the roadmap the milestone order with each milestone's scope, tests and acceptance (including the vertical-slice checks VS1–VS10), and the authoring standard how content is written. Read the roadmap entry of a milestone and the architecture sections it cites before planning it; decisions are recorded there, not here.
+
 Independent review and bounded autonomy: `trusslab-review` runs the two read-only review agents in `.claude/agents/` (`trusslab-engineering-reviewer`, `trusslab-regression-auditor`) on a bundle of the diff and fresh test output; `trusslab-milestone-workflow` §6 says when. `trusslab-autonomous-task` is started only by the maintainer (`/trusslab-autonomous-task <task>`): plan, approval, then at most 8 iterations with evaluations, reviews and a completion gate, state in `.claude/work/` (gitignored). After a compaction, if `.claude/work/` holds an unfinished run, read its status before doing anything else. `python3 -I .claude/hooks/selftest_workflow.py` tests the workflow scripts.
 
 ## Hard constraints
@@ -33,20 +35,24 @@ Keep `fea-core.js` one self-contained file. Change its mathematical formulation 
 | `TrussEducation` | `education.js` | DOM-free teaching logic: guided build, worked calculations, predictions, free-body diagrams, method of joints, Solver Explorer. Reads `FEA.analyze()` results, never solves |
 | `TrussDesign` | `design.js` | DOM-free design logic: section catalogue, checks over every state, fully stressed sizing, reference-chord deflection. Never changes the model it is given |
 | `TrussLessons` | `lessons.js` | DOM-free curriculum (six lessons), challenges, lesson progress with injected `Storage` |
+| `TrussCurriculum` | `curriculum.js` | DOM-free curriculum registry of the educational expansion (Phase 2, milestone 2.1): content packs registered by the eight `content/*.js` files, queries, the prerequisite graph, visibility (only `ready` and active legacy units reach learners) and the content lint; `script.js` seals it at start-up. Today it holds 76 units: 73 planned outlines and the O1, O2, F1 draft prototypes |
+| `TrussGlossary` | `glossary.js` | DOM-free glossary and equation cards (Phase 2, milestone 2.2): `[[term]]` parsing (explicit markup only), first-occurrence linking, the usage lint view, search (with a learner-visible filter), relations, equation cards resolved to terms, units and quantity kinds, the notation table. Reads `TrussCurriculum`, which holds the records and every lint rule |
+| `TrussPhysics` | `physics.js` | DOM-free closed-form, non-structural physics (Phase 2, milestone 2.3; DEC-02): vectors, exact unit conversion, gravity, scene descriptions. Never imitates the truss solver |
+| `TrussAssessment` | `assessment.js` | DOM-free assessment and mastery rules (Phase 2, milestone 2.4): seeded generation, answer checking, sittings, evidence attribution, concept states, unit status, review scheduling, provisional DEC-10 thresholds in `DEFAULT_CONFIG`. Takes a progress record and returns a new one; stores nothing (persistence is `lessons.js`, milestone 2.5); `now` and seeds are parameters |
 | `TrussLab` | `script.js` (end) | Older test hook that exposes live internal state. Keep it unchanged for compatibility; new code and tests must not depend on it |
 | `TrussLabTest` | `script.js` section 17 | Testing adapter, version 2, installed only in smoke mode (`?smoke`) |
 
-Script order in `index.html`: `fea-core.js`, `model.js`, `education.js`, `design.js`, `lessons.js`, then `script.js`. `fea-core.js` was not changed by milestones 6–11.
+Script order in `index.html`: `fea-core.js`, `model.js`, `education.js`, `design.js`, `physics.js`, `curriculum.js`, the eight `content/*.js` files, `glossary.js`, `assessment.js`, `lessons.js`, then `script.js`. `fea-core.js` was not changed by milestones 6–11.
 
 Saved sessions live in `localStorage` under `trusslab.session.v2`; `trusslab.session.v1` is migrated once and removed only after a verified version 2 write, and an unreadable version 2 session is kept under `trusslab.session.v2.unreadable` (`.2`, `.3`, …). Lesson progress lives apart, under `trusslab.learn.v1`, with the same safety rules. Smoke mode uses the `trusslab.smoke-test.*` keys and never touches the user's.
 
 ## Tests
 
-- Headless: `.claude/skills/trusslab-testing/scripts/check.sh` syntax-checks every `.js` file and runs every `test/*.test.js` suite. Today: `fea-core` 41, `model` 722 (with the nine examples at λ = 1 against the regression baseline `test/fixtures/examples-baseline.js`), `education` 203, `design` 61, `lessons` 74 checks.
+- Headless: `.claude/skills/trusslab-testing/scripts/check.sh` syntax-checks every `.js` file and runs every `test/*.test.js` suite. Today: `fea-core` 41, `model` 722 (with the nine examples at λ = 1 against the regression baseline `test/fixtures/examples-baseline.js`), `education` 203, `design` 61, `lessons` 74, `curriculum` 153, `glossary` 90, `physics` 98, `assessment` 306 checks.
 - Browser smoke test (`test/browser-smoke.js`), in two modes:
   - `index.html?smoke` runs every scenario against the real page and must end with PASS.
   - `index.html?smoke=selftest` adds one deliberately failing scenario. It ends with PASS only if exactly that scenario fails and every clean-up check still passes, which shows that a failing test cannot damage the user's work.
-  - `python3 -I .claude/skills/trusslab-testing/scripts/browser_check.py` runs both in headless Chrome (319 checks pass in `?smoke` today; Safari and Firefox need a manual run).
+  - `python3 -I .claude/skills/trusslab-testing/scripts/browser_check.py` runs both in headless Chrome (337 checks pass in `?smoke` today; Safari and Firefox need a manual run).
 - Report browser verification only when it has actually been performed in a browser. If no browser is available, say so, list the smoke test as unverified, and give the user the manual verification steps in `docs/development/local-testing.md`.
 
 ## Roadmap
@@ -67,8 +73,9 @@ Done:
 The rules and decisions behind each milestone are in `README.md` and in `trusslab-engineering-rules` with its references.
 
 - Rev 12, educational expansion Phase 1 (milestones 1.1–1.4, specified in `docs/education/`): roller, determinacy and method-of-joints explanations with `TrussEducation.staticDeterminacy`; zero-force reasons with `TrussEducation.zeroForceReason` (symmetry only where exact); λ is the "load multiplier" in all user-visible text (internal `loadFactor` ids unchanged); documentation drift (E12) corrected.
+- Rev 14, educational expansion Phase 2, milestones 2.1–2.4 (`docs/education/education-roadmap.md` §4): the curriculum registry, eight content files with the 76 unit outlines and the O1, O2, F1 draft prototypes, and the content lint (2.1); glossary, equation cards and notation (2.2); `TrussPhysics` (2.3); `TrussAssessment` (2.4). Vertical-slice checks VS1–VS3 and VS5–VS7 pass headless. Maintainer decisions after the 2.4 review: presentation seeds for generated items (architecture §9.4.2) and stored reinforcement run counters, to be implemented in 2.5 (§9.5).
 
-Next: Phase 2 of the educational expansion (minimal educational infrastructure, `docs/education/education-roadmap.md` §4).
+Next: milestone 2.5, progress v2 persistence and the v1 merge (`docs/education/education-roadmap.md` §4, 2.5).
 
 Not planned for now: an AI tutor, beam or frame elements, 3D, dynamics, brute-force optimisation, automated grading of written reasoning, gamification.
 

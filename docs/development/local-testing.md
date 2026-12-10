@@ -49,7 +49,7 @@ This runs from any folder. It uses Node if it is installed; otherwise it uses th
 4. Open `index.html?smoke=selftest`. Expected: PASS, with exactly one failure, the deliberate one.
 5. Optional: make the window 1100 px wide or less and run `?smoke` again, to cover the narrow-window panel branch.
 6. Optional: open plain `index.html` on a phone, or in the browser's device mode at 390 px, and check the view-only layout: the note under the header, the canvas, then the Inspector and the workspace panel stacked; drawing tools and edit forms disabled.
-7. Open plain `index.html`. Your previous session and your lesson progress should come back as before.
+7. Open plain `index.html`. Your previous session and your lesson progress should come back as before. In the browser's developer tools (Application or Storage → Local Storage), `trusslab.learn.v1` must be unchanged; `trusslab.learn.v2` is written only once a version 1 fact can be merged, which needs the legacy units of milestone 2.6, so before then it is normally absent.
 
 To report the result, send the summary line from each run and any FAIL lines. The browser console shows the same lines, prefixed `[smoke]`.
 
@@ -63,3 +63,28 @@ python3 -I .claude/skills/trusslab-testing/scripts/browser_check.py --shots /tmp
 The script starts Google Chrome headless with a throwaway profile (your Chrome profile and its storage are never touched), opens `index.html?smoke` and `index.html?smoke=selftest` as `file://` pages, waits for `window.TrussLabSmokeResult`, prints both verdicts and any FAIL lines, and exits with 1 unless both are PASS. With `--shots DIR` it also saves screenshots at 1440 × 900, 1280 × 800, 1024 × 768 and 390 × 844 (phone, with touch emulation). It uses only the Python standard library and talks to Chrome through its DevTools protocol; set `CHROME` to the browser binary if it is not at `/Applications/Google Chrome.app`.
 
 This is a development aid, like the local server: the app never depends on it. It does not replace a run in a visible browser for things a headless page cannot show (native pointer capture, real touch, font rendering on your screen), and it drives Chrome only: Safari and Firefox still need a manual run.
+
+## Browser storage for `file://` pages (milestone 2.5)
+
+TrussLab keeps sessions and learning progress in `localStorage`. Pages opened from `file://` do not have an ordinary web origin, and browsers disagree about which `file://` pages share one storage area. This was checked on 2026-12-08 on macOS with throwaway browser profiles: two probe pages in different folders wrote and read one test key, and the real `index.html` was opened at its `file://` address. No user profile or user progress was touched.
+
+| Browser (version) | How it was checked | Same file, reopened | Another file, same folder | A file in another folder |
+|---|---|---|---|---|
+| Google Chrome 158.0.8127.108 | headless (`--headless=new --dump-dom`) | data kept | **shared** | **shared** (`location.origin` is `file://`) |
+| Mozilla Firefox 158.0.1 | headless (`--headless --screenshot`) | data kept | separate | separate (`location.origin` is `null`; storage is kept per file) |
+| Safari | not checked (it cannot be driven headless without changing its settings) | — | — | — |
+
+What this means:
+
+- **Chrome (and probably other Chromium browsers)**: every local HTML page shares one storage area. Two copies of TrussLab in different folders see the same session and the same progress, and so do an older and a newer copy, which is the case the version 1 → version 2 progress design protects (architecture §10.1, §10.4). Any other local HTML page could read the progress, which holds no names and no free text, only item ids, results and times (architecture §10.5).
+- **Firefox**: storage belongs to the file. Moving or renaming the TrussLab folder, or opening another copy, starts with no saved session or progress. The old data is not lost: it is still there for the old path. Nothing in TrussLab writes over it.
+- **Safari**: to check by hand, put a copy of `index.html` in two folders, open the first, do one lesson exercise, then open the second, and see whether the Learn home shows the same lesson progress. Report the result here.
+
+The real page was checked at its `file://` address in headless Chrome, with a throwaway profile seeded by a probe page in another folder, which works because Chrome shares the storage:
+
+- a stored version 2 record with unknown fields: left byte-for-byte unchanged by start-up;
+- unreadable version 2 text: copied to `trusslab.learn.v2.unreadable`, and the original left in place;
+- a record saved by a newer TrussLab (version 3): unchanged, and the Learn home shows "Your progress was saved by a newer TrussLab";
+- `trusslab.learn.v1`: unchanged in every case.
+
+Not checked: a real double-click from Finder, a visible-browser reload, and Safari.

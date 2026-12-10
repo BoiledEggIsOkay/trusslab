@@ -227,6 +227,15 @@
   scenario('Start-up', async () => {
     check('smoke mode stores its sessions under its own keys, never a user key',
       Object.values(T.storageKeys).every((k) => !T.userStorageKeys.includes(k)) && T.storageKey === T.storageKeys.v2, T.storageKey);
+    // Phase 2 milestone 2.5: version 2 learning progress is among the user keys checked, and start-up used the smoke key only.
+    check('the user keys checked include version 2 learning progress and its 20 numbered backups, as well as version 1',
+      ['trusslab.learn.v2', 'trusslab.learn.v2.unreadable', 'trusslab.learn.v2.unreadable.20', 'trusslab.learn.v1', 'trusslab.learn.v1.unreadable'].every((k) => T.userStorageKeys.includes(k)));
+    const lp2 = T.learnProgressV2 ? T.learnProgressV2() : null;
+    check('version 2 progress was opened at start-up on the smoke-test key, never the user key',
+      !!lp2 && lp2.key === 'trusslab.smoke-test.learn.v2' && lp2.source === 'missing' && !!lp2.progress && lp2.progress.format === 'trusslab-learn-progress' && lp2.progress.version === 2,
+      JSON.stringify(lp2 && { key: lp2.key, source: lp2.source }));
+    check('... with no version 1 facts to merge (smoke keys start empty), nothing was written to the version 2 smoke key',
+      !!lp2 && lp2.saved === null && readStorage('trusslab.smoke-test.learn.v2') === null);
     must('the default example (Pratt truss) is loaded', /^Pratt truss/.test(model().title), `title "${model().title}"`);
     const r = T.results();
     must('the default example is solved', r && r.ok, r ? r.errors[0] : 'no results');
@@ -789,6 +798,7 @@
     const stored = readStorage('trusslab.smoke-test.learn.v1');
     check('marking it complete saves the progress under the smoke-test key, with the right answer recorded',
       !!stored && JSON.parse(stored).completed.includes('stress') && JSON.parse(stored).exercises['quiz:stress:0'] === true && JSON.parse(stored).current === 'stability');
+    check('the lesson UI still writes version 1 only (until milestone 2.6): the version 2 smoke key stays empty', readStorage('trusslab.smoke-test.learn.v2') === null);
     check('no user storage key was written', userKeysSnapshot() === userKeysBefore);
     press('.ws-nav [data-ws="analyze"]');
   });

@@ -123,8 +123,8 @@
     if (!Array.isArray(c.reviewIntervalsDays) || !c.reviewIntervalsDays.length || !c.reviewIntervalsDays.every((d) => isNum(d) && d > 0)) bad('reviewIntervalsDays', 'must be a non-empty array of positive numbers of days');
     ['numericRel', 'numericAbsShare'].forEach((k) => { if (!isNum(c[k]) || c[k] < 0) bad(k, 'must be a number ≥ 0'); });
     if (c.maxAttemptsKept < Math.max(c.practisedMinAttempts, c.reinforceAfterFailures, c.clearAfterCorrect)) {
-      // Necessary, not sufficient: the runs of §9.5 are read from the kept attempts of every source, so many practice
-      // records between two review or dependent records can trim the earlier one away (review E3; milestone 2.5 stores the run counters, architecture §9.5).
+      // Kept from 2.4. practised is read from the kept attempts; since milestone 2.5 the runs of §9.5 are stored
+      // counters (ConceptProgress.runs, review E3), so trimming no longer hides an earlier review or dependent record.
       bad('maxAttemptsKept', 'must be at least practisedMinAttempts, reinforceAfterFailures and clearAfterCorrect, or those thresholds could never be reached from the kept attempts');
     }
     c.reviewIntervalsDays = Object.freeze(c.reviewIntervalsDays.slice());
@@ -490,7 +490,7 @@
     return p;
   }
   function ensureConcept(p, c) {
-    if (!isObj(p.concepts[c])) p.concepts[c] = { state: 'not-started', reinforce: false, introducedAt: null, demonstratedAt: null, masteredAt: null, attempts: [] };
+    if (!isObj(p.concepts[c])) p.concepts[c] = { state: 'not-started', reinforce: false, runs: { fail: 0, ok: 0 }, introducedAt: null, demonstratedAt: null, masteredAt: null, attempts: [] };
     const cp = p.concepts[c];
     if (rank(cp.state) < 0) throw new RangeError(`concept ${c} has the unknown state ${cp.state}.`);
     if (!Array.isArray(cp.attempts)) cp.attempts = [];
@@ -512,25 +512,44 @@
     return belongs(cur, misconception, c);
   }
 
-  /**
-   * The trailing runs of a held (demonstrated or mastered) concept's later evidence: `fail`, the failed review or
-   * dependent first submissions in a row; `ok`, the correct ones (without the final hint) in a row, counted since
-   * the last failure or misconception tag. Only records at or after the demonstration count. A correct answer with
-   * the final hint ends both runs.
+  /*
+   * Stored reinforcement run counters, ConceptProgress.runs = { fail, ok } (maintainer decision on review E3 of
+   * milestone 2.4, 2026-12-07; architecture §9.5; implemented in milestone 2.5). In 2.4 the runs were read from the
+   * kept attempts, which every source shares and which are trimmed to maxAttemptsKept, so many practice records
+   * between two review records could hide the earlier one. The counters are updated once per record added (addRecord,
+   * from recordAttempt, closeSitting and recordV1Fact), and never by reading, saving, normalising or merging.
+   *   - A qualifying record is a review or dependent record with first: true, on a demonstrated or mastered concept,
+   *     at or after demonstratedAt.
+   *   - fail: qualifying records with ok: false in a row; a correct qualifying record (final hint or not) resets it.
+   *   - ok: qualifying records with ok: true and no final hint in a row; a failed qualifying record, a correct one with
+   *     the final hint, or a misconception tag of the concept from a source that may set the flag (FLAG_VIA) resets it.
+   *   - Records of other sources neither count nor reset (apart from the misconception tag). v1 records never qualify.
+   * The counters are internal: never shown to learners, and not a streak (blueprint §9.6).
    */
-  function runsOf(cur, c, cp) {
-    let fail = 0, ok = 0, failDone = false, okDone = false;
-    for (let i = cp.attempts.length - 1; i >= 0 && !(failDone && okDone); i--) {
-      const r = cp.attempts[i];
-      if (!(r.at >= cp.demonstratedAt)) break;
-      if ((r.via === 'review' || r.via === 'dependent') && r.first) {
-        if (!r.ok) { if (!failDone) fail++; okDone = true; }
-        else if (!r.finalHint) { if (!okDone) ok++; failDone = true; }
-        else { failDone = true; okDone = true; }
-      }
-      if (r.misconception && FLAG_VIA.indexOf(r.via) >= 0 && belongs(cur, r.misconception, c)) okDone = true;
+  const validRuns = (r) => isObj(r) && isInt(r.fail) && r.fail >= 0 && isInt(r.ok) && r.ok >= 0;
+  const heldAt = (cp, at) => rank(cp.state) >= rank('demonstrated') && isNum(cp.demonstratedAt) && isNum(at) && at >= cp.demonstratedAt;
+  /** The counters after one record `r` on concept c (whose progress is cp). Returns a new { fail, ok }. */
+  function stepRuns(runs, r, cp, c, cur) {
+    let fail = runs.fail, ok = runs.ok;
+    if (!heldAt(cp, r.at)) return { fail, ok };
+    if ((r.via === 'review' || r.via === 'dependent') && r.first === true) {
+      if (!r.ok) { fail++; ok = 0; } else if (!r.finalHint) { ok++; fail = 0; } else { fail = 0; ok = 0; }
     }
+    if (r.misconception && FLAG_VIA.indexOf(r.via) >= 0 && cur && belongs(cur, r.misconception, c)) ok = 0;
     return { fail, ok };
+  }
+  /**
+   * The run counters of a concept record that has none (a record written before milestone 2.5), derived once from its
+   * kept attempts, oldest first, by the same step as addRecord. This is the reading 2.4 made of the kept attempts, so
+   * an old record keeps the behaviour it had; from then on the stored counters are updated, never re-derived.
+   * lessons.js (normaliseProgressV2) calls it for stored records without counters. Returns { fail, ok }.
+   */
+  function deriveRuns(conceptProgress, conceptId, curriculum) {
+    const cp = conceptProgress;
+    if (!isObj(cp)) throw new TypeError('conceptProgress must be a ConceptProgress record.');
+    let runs = { fail: 0, ok: 0 };
+    asArr(cp.attempts).forEach((r) => { if (isObj(r)) runs = stepRuns(runs, r, cp, conceptId, curriculum); });
+    return runs;
   }
 
   /** Review step after a review record (§9.6): correct → next step; wrong → back one (minimum 0); due from this review. */
@@ -553,15 +572,17 @@
    */
   function addRecord(p, c, rec, cur, cfg) {
     const cp = ensureConcept(p, c);
+    if (!validRuns(cp.runs)) cp.runs = deriveRuns(cp, c, cur); // a record from before milestone 2.5: derived once (§9.5)
     cp.attempts.push(rec);
     if (rank(cp.state) < rank('practised') && cp.attempts.length >= cfg.practisedMinAttempts) cp.state = 'practised';
-    const held = rank(cp.state) >= rank('demonstrated') && isNum(cp.demonstratedAt) && rec.at >= cp.demonstratedAt;
+    const held = heldAt(cp, rec.at);
     if (held) {
+      cp.runs = stepRuns(cp.runs, rec, cp, c, cur);
       if (rec.misconception && FLAG_VIA.indexOf(rec.via) >= 0 && belongs(cur, rec.misconception, c)) cp.reinforce = true;
       if ((rec.via === 'review' || rec.via === 'dependent') && rec.first) {
         const positive = rec.ok && !rec.finalHint;
         if (rec.via === 'review') schedule(cp, rec, cfg);
-        const runs = runsOf(cur, c, cp);
+        const runs = cp.runs;
         if (!rec.ok && runs.fail >= cfg.reinforceAfterFailures) cp.reinforce = true;
         if (positive && cp.reinforce && runs.ok >= cfg.clearAfterCorrect) cp.reinforce = false;
         if (positive && cp.state === 'demonstrated' && rec.at - cp.demonstratedAt >= cfg.masteryMinDelayDays * DAY_MS) {
@@ -606,6 +627,27 @@
       if (cp.state === 'not-started') cp.state = 'introduced';
       if (cp.introducedAt === null || cp.introducedAt === undefined) cp.introducedAt = now;
     });
+    return p;
+  }
+
+  /**
+   * The evidence of one fact merged from version 1 progress (architecture §10.4; milestone 2.5): one record per
+   * tagged concept, { item, sittingId: null, at: now, seed: null, ok: true, first: false, hints: 0, finalHint: false,
+   * level: 1, via: 'v1' } (v1 stores no times, no seeds and no wrong clicks; it recorded a correct click after any
+   * number of wrong ones, E5). Only lessons.js mergeV1 calls it, once per fact it absorbs. `fact` is { item, concepts },
+   * with `item` the v1 exercise or challenge id. Such records count towards practised only (§9.4.4): they never
+   * demonstrate, master, set or clear needs reinforcement, and never change the run counters. Returns new progress.
+   */
+  function recordV1Fact(progress, fact, curriculum, cfgIn, now) {
+    const cfg = config(cfgIn);
+    needNow(now);
+    needCurriculum(curriculum);
+    if (!isObj(fact) || !isStr(fact.item) || !Array.isArray(fact.concepts) || !fact.concepts.every(isStr)) throw new TypeError('fact must be { item, concepts } with a v1 exercise or challenge id and concept ids.');
+    const p = copyProgress(progress);
+    fact.concepts.filter((c, i, a) => a.indexOf(c) === i).forEach((c) => {
+      addRecord(p, c, { item: fact.item, sittingId: null, at: now, seed: null, ok: true, first: false, hints: 0, finalHint: false, level: 1, via: 'v1' }, curriculum, cfg);
+    });
+    p.thresholdsProfile = cfg.profile;
     return p;
   }
 
@@ -1118,6 +1160,8 @@
     config, rng, generate, prompt, optionOrder, check,
     recordIntroduced, startSitting, recordAttempt, closeSitting, abandonSitting, sittingView,
     conceptState, unitStatus, requiredLevel, dueReviews, reviewSet, skip,
+    // milestone 2.5: the stored run counters (review E3) and merged v1 facts (§10.4), for lessons.js
+    deriveRuns, recordV1Fact,
     lintItems,
   });
 });

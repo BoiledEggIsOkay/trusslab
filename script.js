@@ -144,6 +144,7 @@
     viewOnlyTest: null,  // smoke mode only: forces the view-only state on (true) or off (false)
     learn: { view: 'home' }, // what the Learn workspace shows (section 18)
     curriculumReport: null, // the TrussCurriculum seal report, kept by init() (Phase 2 milestone 2.1); null if curriculum.js did not load
+    learnProgressV2: null, // version 2 learning progress, read and merged at start-up (Phase 2 milestone 2.5); not shown until milestone 2.8
     touches: new Map(),  // active touch pointers, for pinch zoom
   };
   function S() { return state.s; }
@@ -3084,6 +3085,7 @@
     applyUiMode();
     applyRightTab();
     state.learnProgress = loadLearnProgress(); // lesson progress: its own key, read once
+    state.learnProgressV2 = openLearnProgressV2(); // version 2 progress: read, v1 merged in (after the v1 read above)
     document.documentElement.style.setProperty('--bottom-h', `${clamp(state.s.bottomHeight, 60, 900)}px`);
     syncSettingsUI();
     renderLeftLists();
@@ -3218,7 +3220,8 @@
       userStorageKey: SESSION_KEYS.v2,
       /** Every key under which TrussLab may keep a user's session: the test checks they stay unchanged. */
       userStorageKeys: [SESSION_KEYS.v2, SESSION_KEYS.v1, SESSION_KEYS.backup].concat(Array.from({ length: 19 }, (_, i) => `${SESSION_KEYS.backup}.${i + 2}`))
-        .concat(window.TrussLessons ? [TrussLessons.PROGRESS_KEYS.user, `${TrussLessons.PROGRESS_KEYS.user}.unreadable`] : []), // milestone 11: lesson progress
+        .concat(window.TrussLessons ? [TrussLessons.PROGRESS_KEYS.user, `${TrussLessons.PROGRESS_KEYS.user}.unreadable`] : []) // milestone 11: lesson progress
+        .concat(window.TrussLessons && TrussLessons.PROGRESS_V2_KEYS ? [TrussLessons.PROGRESS_V2_KEYS.user].concat(TrussLessons.progressV2BackupKeys(TrussLessons.PROGRESS_V2_KEYS.user)) : []), // milestone 2.5: version 2 and its backups
       /** Runs start-up's session handling again, on the smoke-test keys only (this adapter exists only in smoke mode). */
       reloadStoredSession() {
         const session = loadSession();
@@ -3259,6 +3262,10 @@
       // drafts, SP8), and the term ids a glossary search returns (with { learnerVisible: true } for what learners see).
       glossaryLinks: (unitId) => (typeof TrussGlossary === 'undefined' ? null : JSON.parse(JSON.stringify(TrussGlossary.linkUnitText(unitId)))),
       glossarySearch: (query, opts) => (typeof TrussGlossary === 'undefined' ? null : TrussGlossary.search(query, opts).map((t) => t.id)),
+      // Phase 2 milestone 2.5 (additive): the version 2 progress key in use (the smoke-test key here) and what start-up
+      // did with it ({ key, source, newer, saved, pending }), plus a plain copy of the record it holds in memory.
+      learnProgressV2: () => ({ key: PROGRESS_V2_KEY, source: progressV2Status.source, newer: progressV2Status.newer, saved: progressV2Status.lastSave ? progressV2Status.lastSave.saved : null,
+        pending: progressV2Status.pending ? JSON.parse(JSON.stringify(progressV2Status.pending)) : null, progress: state.learnProgressV2 ? JSON.parse(JSON.stringify(state.learnProgressV2)) : null }),
     });
   }
 
@@ -4088,8 +4095,41 @@
     if (!TLS || !state.learnProgress) return;
     progressStatus.lastSave = TLS.saveProgress(STORE, PROGRESS_KEY, state.learnProgress, progressStatus);
   }
+  /*
+   * Version 2 learning progress (Phase 2 milestone 2.5; architecture §3.2 steps 5.2–5.3, §10). At start-up it is read
+   * from trusslab.learn.v2 (the smoke-test key in smoke mode), and the facts of the version 1 progress are merged in
+   * (TrussLessons.openProgressV2): v1 is only read, and v2 is written only when the merge absorbed something. Nothing on
+   * the page shows it yet (milestone 2.8); until milestone 2.6 the lessons keep writing version 1 exactly as before, and
+   * the next start-up merges those facts. Needs curriculum.js and assessment.js: without them v2 is neither read nor
+   * written (architecture §3.3).
+   */
+  const PROGRESS_V2_KEY = TLS && TLS.PROGRESS_V2_KEYS ? (SMOKE ? TLS.PROGRESS_V2_KEYS.smoke : TLS.PROGRESS_V2_KEYS.user) : null;
+  const progressV2Status = { source: null, newer: null, lastSave: null, pending: null };
+  function openLearnProgressV2() {
+    if (!PROGRESS_V2_KEY || typeof TrussCurriculum === 'undefined' || typeof TrussAssessment === 'undefined') return null;
+    if (SMOKE && STORE) { for (const k of [PROGRESS_V2_KEY].concat(TLS.progressV2BackupKeys(PROGRESS_V2_KEY))) { try { STORE.removeItem(k); } catch (e) { /* storage unavailable */ } } }
+    try {
+      const r = TLS.openProgressV2(STORE, PROGRESS_V2_KEY, TrussCurriculum, Date.now());
+      Object.assign(progressV2Status, { source: r.load.source, newer: r.status.newer, lastSave: r.save, pending: r.merge ? r.merge.pending : null });
+      if (r.load.source === 'unreadable') console.warn(`TrussLab: unreadable learning progress was ${r.load.backup && r.load.backup.ok ? `backed up to ${r.load.backup.key}` : 'kept (its backup failed), and is not written over'}.`);
+      if (r.save && !r.save.saved) console.warn(`TrussLab: learning progress (version 2) not saved: ${r.save.stage}: ${r.save.error}`);
+      return r.progress;
+    } catch (e) {
+      console.warn(`TrussLab: version 2 learning progress could not be opened: ${e && e.message ? e.message : e}`);
+      return null;
+    }
+  }
+  const progressV2Note = () => (progressV2Status.newer !== null && progressV2Status.newer !== undefined ? '<p class="note warn-note">Your progress was saved by a newer TrussLab. This copy leaves it unchanged.</p>'
+    : progressV2Status.lastSave && !progressV2Status.lastSave.saved ? `<p class="note warn-note">${progressV2FailText(progressV2Status.lastSave)}</p>` : '');
+  /** The failure note for a v2 save, claiming only what the result shows: the size refusal, and whether the earlier progress was kept. */
+  function progressV2FailText(r) {
+    if (r.stage === 'size') return 'Learning progress (version 2) not saved: it is larger than the 512 KiB TrussLab allows. Nothing stored was changed.';
+    const kept = r.kept === 'primary' ? ' Your earlier progress is still stored.' : r.kept === 'backup' ? ' Your earlier progress was copied to a backup in browser storage.'
+      : r.kept === 'not-kept' ? ' Browser storage also refused to keep a copy of your earlier progress; it is still open in this page.' : '';
+    return `Learning progress (version 2) not saved: browser storage refused it.${kept}`;
+  }
   const progressNote = () => (progressStatus.readFailed ? '<p class="note warn-note">Your lesson progress could not be read from browser storage, so it is not saved in this session. Reload the page to try again.</p>'
-    : progressStatus.lastSave && !progressStatus.lastSave.saved ? '<p class="note warn-note">Lesson progress not saved: browser storage is unavailable.</p>' : '');
+    : progressStatus.lastSave && !progressStatus.lastSave.saved ? '<p class="note warn-note">Lesson progress not saved: browser storage is unavailable.</p>' : '') + progressV2Note();
   /** Which example the model on screen is (unchanged), or ''. Used to show worked examples and to record exercises. */
   let exampleSerials = null;
   function exampleKeyOf(model) {

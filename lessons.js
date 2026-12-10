@@ -11,8 +11,11 @@
  * (corrected in Phase 1, E12). Written reasoning is never graded.
  *
  * Lesson progress is stored apart from the model, under its own key, with the storage object passed in.
- * It runs in browsers (global TrussLessons), Node.js and JavaScriptCore, after fea-core.js, model.js,
- * education.js and design.js.
+ * Version 1 (`trusslab.learn.v1`, milestone 11) is kept unchanged; version 2 (`trusslab.learn.v2`, Phase 2
+ * milestone 2.5) stores the evidence records of assessment.js, with numbered backups, newer-version refusal,
+ * verified writes and an additive, idempotent merge of version 1 facts (docs/education/educational-architecture.md
+ * §10). It runs in browsers (global TrussLessons), Node.js and JavaScriptCore, after fea-core.js, model.js,
+ * education.js and design.js; the version 2 functions also need assessment.js (and a curriculum registry passed in).
  */
 (function (root, factory) {
   'use strict';
@@ -354,9 +357,412 @@
     }
   }
 
+  /* =====================================================================
+   * Learning progress, version 2 (Phase 2 milestone 2.5; architecture §2.7, §9.4–§9.5, §10; DEC-07, SP2)
+   *
+   * Storage only. The records are produced by TrussAssessment (assessment.js), which owns every assessment and
+   * mastery rule: nothing here decides evidence, a concept state, a threshold or a transition. The one decision
+   * made here is the unit-status precedence of the v1 merge (§10.4: completed-v1 never replaces an evidence-based
+   * status), with its gate on marking `covers` concepts introduced (through TrussAssessment.recordIntroduced). TrussAssessment and TrussCurriculum are
+   * looked up when a function runs (assessment.js loads before lessons.js on the page; under Node it is required),
+   * and the curriculum is passed in as a parameter.
+   *
+   * Keys (§10.1). Version 2 lives under its own key, `trusslab.learn.v2`, with numbered backups of unreadable text
+   * (`.unreadable`, `.unreadable.2` … `.20`, written by TrussModel.backupUnreadable, which never overwrites a
+   * different backup and verifies by reading back). The v2 functions accept only the two v2 keys (user, smoke) and
+   * throw for anything else, so a v1 key can never reach them; they never call removeItem. The v1 functions above are
+   * kept unchanged: until milestone 2.6 the existing lesson UI keeps writing `trusslab.learn.v1` with them, and the v2
+   * code only ever reads v1, through loadProgress (§10.4).
+   *
+   * Reading (§10.3), in this order: a read that throws (or no storage) → { ok: false, readFailed } and no writes
+   * until reload; missing → an empty record; not JSON, or not format 'trusslab-learn-progress', or not an integer
+   * version ≥ 2 → backed up, start empty (if the backup fails, the text is kept in status.corrupt and every write is
+   * refused until a backup succeeds); version > 2 → 'newer': not parsed further, never backed up or written over;
+   * otherwise normaliseProgressV2.
+   *
+   * Writing (§10.3): refused after a failed read, for a newer record, while unreadable text awaits its backup, or
+   * above the size limit; then JSON text → setItem → read back (the text must be equal) → parse and normalise again
+   * (the result must serialise identically). Decisions of milestone 2.5 beyond §10.3, each to keep the last good data:
+   *   - malformed entries dropped by normalisation: the stored text is backed up (numbered) before it is replaced;
+   *   - just before writing, the stored text is read again: a newer record that appeared since start-up is refused,
+   *     and unreadable text that appeared since start-up is backed up first; a valid v2 record from another tab is
+   *     written over (concurrent tabs are not coordinated; the later write wins, §10.3, R6);
+   *   - when a write throws or its verification fails, the last good text (as read at start-up or last written) is
+   *     written back and verified; if that fails too, it is copied to a numbered backup. The result says where it is;
+   *   - the serialised record is limited to PROGRESS_V2_MAX_BYTES (512 KiB, UTF-8), the budget of §10.2; a larger
+   *     record is refused before anything is written.
+   * =================================================================== */
+  const PROGRESS_V2_KEYS = Object.freeze({
+    user: 'trusslab.learn.v2', smoke: 'trusslab.smoke-test.learn.v2',
+    backup: 'trusslab.learn.v2.unreadable', smokeBackup: 'trusslab.smoke-test.learn.v2.unreadable',
+  });
+  const PROGRESS_V2_FORMAT = 'trusslab-learn-progress';
+  const PROGRESS_V2_VERSION = 2;
+  /** The size budget of architecture §10.2 (512 KB), as UTF-8 bytes of the stored JSON text. */
+  const PROGRESS_V2_MAX_BYTES = 512 * 1024;
+  /** As TrussModel.backupUnreadable: `.unreadable`, `.unreadable.2` … `.unreadable.20`. */
+  const MAX_V2_BACKUPS = 20;
+  const SITTING_KINDS = ['check', 'test-out', 'extension-check', 'legacy-check'];
+  const SITTING_ID = /^(.+):(check|test-out|extension-check|legacy-check):([1-9]\d*)$/;
+  const COUNTER_KEY = /^.+:(check|test-out|extension-check|legacy-check)$/;
+
+  const G = typeof globalThis !== 'undefined' ? globalThis : {};
+  /** TrussAssessment, found when needed: the page loads assessment.js before lessons.js; Node requires it. */
+  function TA() {
+    let t = G.TrussAssessment;
+    if (!t && typeof require === 'function') { try { t = require('./assessment.js'); } catch (e) { t = undefined; } }
+    if (!t || typeof t.deriveRuns !== 'function') throw new Error('version 2 learning progress needs assessment.js (TrussAssessment): load it first.');
+    return t;
+  }
+  const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const isStr = (v) => typeof v === 'string' && v !== '';
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
+  const isSeed = (v) => typeof v === 'number' && Number.isSafeInteger(v);
+  const isBool = (v) => typeof v === 'boolean';
+  const numOrNull = (v) => v === null || isNum(v);
+  const strOrNull = (v) => v === null || isStr(v);
+  const optStr = (v) => v === undefined || v === null || isStr(v);
+  const present = (v) => v !== null && v !== undefined;
+  const errText = (e) => (e && e.message ? e.message : String(e));
+  const asArr = (v) => (Array.isArray(v) ? v : []);
+
+  /** The storage pair of a v2 key. Only the two v2 keys are accepted: a v1 key, or any other key, is a programming error. */
+  function v2Keys(key) {
+    if (key === PROGRESS_V2_KEYS.user) return { key, backup: PROGRESS_V2_KEYS.backup };
+    if (key === PROGRESS_V2_KEYS.smoke) return { key, backup: PROGRESS_V2_KEYS.smokeBackup };
+    throw new TypeError(`version 2 progress is kept only under ${PROGRESS_V2_KEYS.user} or ${PROGRESS_V2_KEYS.smoke} (got ${String(key)}); the v2 functions never read or write any other key.`);
+  }
+  /** Every numbered backup key of a v2 key: `.unreadable`, `.unreadable.2` … `.unreadable.20`. */
+  function progressV2BackupKeys(key) {
+    const b = v2Keys(key).backup;
+    return Array.from({ length: MAX_V2_BACKUPS }, (_, i) => (i === 0 ? b : `${b}.${i + 1}`));
+  }
+  /** { ok: true, value } (null when the key does not exist) or { ok: false, error } when the read itself failed. */
+  function readKey(storage, key) {
+    try { return { ok: true, value: storage.getItem(key) }; } catch (e) { return { ok: false, error: errText(e) }; }
+  }
+  /** The length of a string in UTF-8 bytes (no TextEncoder: it runs in JavaScriptCore too). */
+  function utf8Bytes(s) {
+    let n = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c < 0x80) n += 1;
+      else if (c < 0x800) n += 2;
+      else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xFC00) === 0xDC00) { n += 4; i++; }
+      else n += 3;
+    }
+    return n;
+  }
+
+  const emptyV1Merged = () => ({ mergedAt: null, completed: [], exercises: [], challenges: [] });
+  /** An empty version 2 record (architecture §10.2), with the profile of TrussAssessment.DEFAULT_CONFIG. */
+  function emptyProgressV2() {
+    return {
+      format: PROGRESS_V2_FORMAT, version: PROGRESS_V2_VERSION, thresholdsProfile: TA().DEFAULT_CONFIG.profile,
+      units: {}, concepts: {}, sittings: {}, sittingCounters: {}, aliases: {}, legacy: { v1: emptyV1Merged() },
+    };
+  }
+
+  /* ---- structural checks of the records of §9.4.1, §9.4.2 and §10.2 (types only: no rule is evaluated here) ---- */
+  function validAttempt(a, T) {
+    return isObj(a) && isStr(a.item) && strOrNull(a.sittingId) && isNum(a.at) && (a.seed === null || isSeed(a.seed)) && isBool(a.ok) && isBool(a.first)
+      && isInt(a.hints) && a.hints >= 0 && isBool(a.finalHint) && isInt(a.level) && a.level >= 1 && a.level <= 4 && T.VIA.indexOf(a.via) >= 0
+      && optStr(a.signature) && optStr(a.misconception);
+  }
+  function validReview(r) {
+    return isObj(r) && isInt(r.step) && r.step >= 0 && isNum(r.lastReviewAt) && numOrNull(r.due);
+  }
+  function validConcept(cp, T) {
+    if (!isObj(cp) || T.STATES.indexOf(cp.state) < 0 || !isBool(cp.reinforce) || !Array.isArray(cp.attempts)) return false;
+    if (!numOrNull(cp.introducedAt) || !numOrNull(cp.demonstratedAt) || !numOrNull(cp.masteredAt)) return false;
+    const rank = T.STATES.indexOf(cp.state);
+    if (rank >= T.STATES.indexOf('demonstrated') && !(isNum(cp.demonstratedAt) && isStr(cp.demonstratedIn) && validReview(cp.review))) return false;
+    if (cp.state === 'mastered' && !isNum(cp.masteredAt)) return false;
+    return true;
+  }
+  const validRuns = (r) => isObj(r) && isInt(r.fail) && r.fail >= 0 && isInt(r.ok) && r.ok >= 0;
+  function validSlot(sl) {
+    if (!isObj(sl) || !isStr(sl.item) || !strOrNull(sl.alt) || !isSeed(sl.seed) || !strOrNull(sl.answered)) return false;
+    const optInt = (v) => v === undefined || v === null || (isInt(v) && v >= 0);
+    if (!optInt(sl.hints) || !optStr(sl.signature) || !optStr(sl.misconception)) return false;
+    if (sl.answered === null) return sl.ok === null && sl.finalHint === null && sl.level === null;
+    return isBool(sl.ok) && isBool(sl.finalHint) && isInt(sl.level) && sl.level >= 1 && sl.level <= 4;
+  }
+  function validSitting(id, s) {
+    const m = SITTING_ID.exec(id);
+    if (!m || !isObj(s) || s.unit !== m[1] || s.kind !== m[2] || SITTING_KINDS.indexOf(s.kind) < 0) return false;
+    if (['open', 'completed', 'abandoned'].indexOf(s.status) < 0 || !isNum(s.startedAt) || !isSeed(s.seed)) return false;
+    if (s.status === 'open' ? s.closedAt !== null : !isNum(s.closedAt)) return false;
+    if (!Array.isArray(s.slots) || !s.slots.length || !s.slots.every(validSlot)) return false;
+    if (s.status === 'completed' && !(isObj(s.outcome) && Array.isArray(s.outcome.demonstrated) && s.outcome.demonstrated.every(isStr) && isBool(s.outcome.passed))) return false;
+    return true;
+  }
+
+  /**
+   * Normalises a version 2 progress record (architecture §10.3, step 5). Returns { progress, dropped }, where progress is
+   * a deep copy and dropped counts the malformed entries of known fields that were removed (or required fields that
+   * were missing and filled in empty). Unknown fields at every level are kept unchanged, and unknown unit, concept and
+   * item ids are kept, so a newer compatible v2 writer never loses data through this copy; a record this module wrote
+   * comes back byte-equal. With a `curriculum` (a TrussCurriculum registry), a concept record without run counters is
+   * given them once by TrussAssessment.deriveRuns (§9.5; never re-derived once present); without one they stay absent.
+   * Not a v2 record → { progress: null, error }; a newer version → { progress: null, newer: version }. The input is
+   * never changed.
+   */
+  function normaliseProgressV2(obj, curriculum) {
+    if (!isObj(obj) || obj.format !== PROGRESS_V2_FORMAT) return { progress: null, dropped: 0, error: `not TrussLab learning progress (format is not "${PROGRESS_V2_FORMAT}")` };
+    if (isInt(obj.version) && obj.version > PROGRESS_V2_VERSION) return { progress: null, dropped: 0, newer: obj.version };
+    if (obj.version !== PROGRESS_V2_VERSION) return { progress: null, dropped: 0, error: `unsupported progress version ${JSON.stringify(obj.version)}` };
+    if (curriculum !== undefined && curriculum !== null && !(typeof curriculum.concept === 'function' && typeof curriculum.misconception === 'function')) {
+      throw new TypeError('curriculum must be a TrussCurriculum registry (concept and misconception queries), or omitted.');
+    }
+    const T = TA();
+    const p = JSON.parse(JSON.stringify(obj));
+    let dropped = 0;
+    if (!isStr(p.thresholdsProfile)) { p.thresholdsProfile = T.DEFAULT_CONFIG.profile; dropped++; }
+    ['units', 'concepts', 'sittings', 'sittingCounters', 'aliases'].forEach((k) => { if (!isObj(p[k])) { p[k] = {}; dropped++; } });
+    const unitStatuses = T.UNIT_STATUSES.concat(['retired']);
+    Object.keys(p.units).forEach((id) => {
+      const u = p.units[id];
+      if (!(isObj(u) && unitStatuses.indexOf(u.status) >= 0 && isNum(u.since))) { delete p.units[id]; dropped++; }
+    });
+    Object.keys(p.concepts).forEach((id) => {
+      const cp = p.concepts[id];
+      if (!validConcept(cp, T)) { delete p.concepts[id]; dropped++; return; }
+      const kept = cp.attempts.filter((a) => validAttempt(a, T));
+      if (kept.length !== cp.attempts.length) { dropped += cp.attempts.length - kept.length; cp.attempts = kept; }
+      if (cp.runs !== undefined && !validRuns(cp.runs)) { delete cp.runs; dropped++; }
+      if (cp.runs === undefined && curriculum) cp.runs = T.deriveRuns(cp, id, curriculum);
+    });
+    Object.keys(p.sittings).forEach((id) => { if (!validSitting(id, p.sittings[id])) { delete p.sittings[id]; dropped++; } });
+    Object.keys(p.sittingCounters).forEach((k) => {
+      const v = p.sittingCounters[k];
+      if (!(COUNTER_KEY.test(k) && isInt(v) && v >= 1)) { delete p.sittingCounters[k]; dropped++; }
+    });
+    if (p.current !== undefined && p.current !== null && !(isObj(p.current) && isStr(p.current.unit) && isInt(p.current.section) && p.current.section >= 0)) { delete p.current; dropped++; }
+    Object.keys(p.aliases).forEach((k) => { if (p.aliases[k] !== true) { delete p.aliases[k]; dropped++; } });
+    if (!isObj(p.legacy)) { p.legacy = { v1: emptyV1Merged() }; dropped++; }
+    else if (!isObj(p.legacy.v1)) { p.legacy.v1 = emptyV1Merged(); dropped++; }
+    else {
+      const v = p.legacy.v1;
+      if (!numOrNull(v.mergedAt)) { v.mergedAt = null; dropped++; }
+      ['completed', 'exercises', 'challenges'].forEach((k) => {
+        if (!Array.isArray(v[k])) { v[k] = []; dropped++; return; }
+        const list = v[k].filter((x, i, a) => isStr(x) && a.indexOf(x) === i);
+        if (list.length !== v[k].length) { dropped += v[k].length - list.length; v[k] = list; }
+      });
+    }
+    return { progress: p, dropped };
+  }
+
+  /** What stored text is: { kind: 'v2', progress, dropped }, { kind: 'newer', version } or { kind: 'unreadable', error }. */
+  function classify(raw, curriculum) {
+    let obj;
+    try { obj = JSON.parse(raw); } catch (e) { return { kind: 'unreadable', error: 'the stored text is not JSON' }; }
+    const n = normaliseProgressV2(obj, curriculum);
+    if (n.newer) return { kind: 'newer', version: n.newer };
+    if (!n.progress) return { kind: 'unreadable', error: n.error };
+    return { kind: 'v2', progress: n.progress, dropped: n.dropped };
+  }
+
+  /**
+   * Reads version 2 progress from `key` (PROGRESS_V2_KEYS.user or .smoke) with the storage object passed in
+   * (architecture §10.3). `curriculum` is optional: with it, records without run counters are given them (§9.5).
+   * Returns { ok, source, progress, dropped, backup, error?, version?, status }:
+   *   source 'read-failed' (ok false, progress null; nothing may be written until reload), 'no-storage' (likewise),
+   *   'missing' (an empty record), 'unreadable' (an empty record; the text was backed up, see backup),
+   *   'newer' (progress null; version is the stored version; never written over), or 'stored'.
+   * `status` ({ readFailed, newer, corrupt, lastGood }) is what saveProgressV2 needs: pass it to every save.
+   * Nothing is written, except the numbered backup of unreadable text (or of a record with malformed entries).
+   */
+  function loadProgressV2(storage, key, curriculum) {
+    const k = v2Keys(key);
+    const status = { readFailed: false, newer: null, corrupt: null, lastGood: null };
+    const out = { ok: false, source: 'read-failed', progress: null, dropped: 0, backup: null, status };
+    if (!storage) { status.readFailed = true; return Object.assign(out, { source: 'no-storage', error: 'browser storage is not available' }); }
+    const r = readKey(storage, k.key);
+    if (!r.ok) { status.readFailed = true; return Object.assign(out, { error: r.error }); }
+    if (!present(r.value)) return Object.assign(out, { ok: true, source: 'missing', progress: emptyProgressV2() });
+    const c = classify(r.value, curriculum);
+    if (c.kind === 'newer') { status.newer = c.version; return Object.assign(out, { ok: true, source: 'newer', version: c.version }); }
+    if (c.kind === 'unreadable' || c.dropped > 0) {
+      out.backup = TM.backupUnreadable(storage, { backup: k.backup }, r.value);
+      if (!out.backup.ok) status.corrupt = r.value;
+    }
+    if (c.kind === 'unreadable') return Object.assign(out, { ok: true, source: 'unreadable', progress: emptyProgressV2(), error: c.error });
+    status.lastGood = r.value;
+    return Object.assign(out, { ok: true, source: 'stored', progress: c.progress, dropped: c.dropped });
+  }
+
+  /**
+   * After a write that threw or did not verify: keeps the last good text. Returns where it is: 'primary' (the key holds
+   * it, again or still), 'backup' (with backupKey), 'nothing-to-keep' (no earlier record), or 'not-kept' (storage
+   * refused both; the progress is still in memory, and the next save tries again).
+   */
+  function keepLastGood(storage, k, last) {
+    if (!present(last)) return { kept: 'nothing-to-keep' };
+    const now = readKey(storage, k.key);
+    if (now.ok && now.value === last) return { kept: 'primary' };
+    try {
+      storage.setItem(k.key, last);
+      const back = readKey(storage, k.key);
+      if (back.ok && back.value === last) return { kept: 'primary' };
+    } catch (e) { /* the restore failed too: copy it to a backup */ }
+    const b = TM.backupUnreadable(storage, { backup: k.backup }, last);
+    return b.ok ? { kept: 'backup', backupKey: b.key } : { kept: 'not-kept', error: b.error };
+  }
+
+  /**
+   * Writes version 2 progress under `key` (architecture §10.3), with the `status` from loadProgressV2 (updated in
+   * place). The record is normalised (without a curriculum) and serialised; the write is verified by reading the text
+   * back (it must be equal) and normalising it again (it must serialise identically). Returns { saved: true, bytes,
+   * unchanged? } (unchanged: the key already held exactly this text, so nothing was written), or { saved: false, stage,
+   * error, kept? } (dropped: malformed entries the normalisation removed from the record given) with stage 'status' (no status from a load), 'storage', 'read' (a read failed at start-up, or just
+   * now), 'newer', 'normalise' (not a v2 record), 'size', 'backup', 'write' or 'verify'; for 'write' and 'verify',
+   * `kept` says where the last good text is (keepLastGood).
+   */
+  function saveProgressV2(storage, key, progress, status) {
+    const k = v2Keys(key);
+    const fail = (stage, error, extra) => Object.assign({ saved: false, stage, error }, extra || {});
+    if (!isObj(status) || !('readFailed' in status)) return fail('status', 'saveProgressV2 needs the status returned by loadProgressV2, so that nothing is written without a successful read first');
+    if (!storage) return fail('storage', 'browser storage is not available');
+    if (status.readFailed) return fail('read', 'the stored progress could not be read when TrussLab started, so nothing is written until the page is reloaded');
+    if (present(status.newer)) return fail('newer', `the stored progress was saved by a newer TrussLab (format version ${status.newer}); it is never written over`);
+    const n = normaliseProgressV2(progress);
+    if (!n.progress) return fail('normalise', n.newer ? `the record is version ${n.newer}, newer than this TrussLab writes` : `not a version 2 progress record: ${n.error}`);
+    const text = JSON.stringify(n.progress);
+    const bytes = utf8Bytes(text);
+    if (bytes > PROGRESS_V2_MAX_BYTES) return fail('size', `the progress record is ${bytes} bytes, above the limit of ${PROGRESS_V2_MAX_BYTES}; nothing was written`, { bytes });
+    if (present(status.corrupt)) {
+      const b = TM.backupUnreadable(storage, { backup: k.backup }, status.corrupt);
+      if (!b.ok) return fail('backup', `unreadable stored progress could not be backed up, so it is not written over (${b.error})`);
+      status.corrupt = null;
+    }
+    const cur = readKey(storage, k.key);
+    if (!cur.ok) return fail('read', `the stored progress could not be checked before writing (${cur.error})`);
+    if (cur.value === text) { status.lastGood = text; return { saved: true, bytes, dropped: n.dropped, unchanged: true }; }
+    if (present(cur.value) && cur.value !== status.lastGood) {
+      // changed since start-up (another tab, or another TrussLab): never write over a newer record or the only copy of unreadable text
+      const c = classify(cur.value);
+      if (c.kind === 'newer') { status.newer = c.version; return fail('newer', `the stored progress was saved by a newer TrussLab (format version ${c.version}) after this page started; it is never written over`); }
+      if (c.kind === 'unreadable' || c.dropped > 0) {
+        const b = TM.backupUnreadable(storage, { backup: k.backup }, cur.value);
+        if (!b.ok) return fail('backup', `the stored progress changed into text that could not be backed up, so it is not written over (${b.error})`);
+      }
+    }
+    const lost = (stage, error) => fail(stage, error, keepLastGood(storage, k, status.lastGood));
+    try { storage.setItem(k.key, text); } catch (e) { return lost('write', errText(e)); }
+    const back = readKey(storage, k.key);
+    if (!back.ok) return lost('verify', `the saved progress could not be read back (${back.error})`);
+    if (back.value !== text) return lost('verify', 'the saved progress did not read back unchanged');
+    const again = classify(back.value);
+    if (again.kind !== 'v2' || JSON.stringify(again.progress) !== text) return lost('verify', 'the saved progress does not read back as the same record');
+    status.lastGood = text;
+    return { saved: true, bytes, dropped: n.dropped };
+  }
+
+  /**
+   * Adds to version 2 progress the version 1 facts it has not yet absorbed (architecture §10.4). Pure: storage is not
+   * touched, and neither input is changed. Each fact is absorbed only when the curriculum holds the legacy unit that
+   * owns it (L1–L6 with their `legacy` record, registered in milestone 2.6, SP3); until then it stays pending and is
+   * retried at the next start-up, so nothing is recorded as merged that was not applied. What each fact does:
+   *   - a completed lesson: its legacy unit (legacy.lessonId) becomes 'completed-v1' (self-declared, DEC-08) if it has
+   *     no status, 'not-started' or 'in-progress'; 'complete', 'tested-out', 'skipped', 'retired' and 'completed-v1'
+   *     are never replaced. If the unit is then complete or completed-v1, its legacy.covers concepts become introduced;
+   *   - an exercise (`quiz:<lesson>:<k>`, `predict:<example>`), owned through legacy.aliases: v1 practice evidence on
+   *     legacy.itemTags[id]; a `predict:` exercise is also kept in aliases (predict:pratt satisfies lesson 2);
+   *   - a passed challenge <id>: kept in aliases as `challenge:<id>`, with v1 evidence on its tagged concepts.
+   * The evidence is written by TrussAssessment.recordV1Fact (via 'v1', level 1, first false, at = now): practised at
+   * most, never demonstrated or mastered, and the run counters are unchanged. Absorbed facts are listed in legacy.v1
+   * (with mergedAt = now), so a second merge adds nothing. Returns { progress, changed, absorbed, pending }, each list
+   * as { completed, exercises, challenges }. progressV1 null or undefined (no v1 record) merges nothing.
+   */
+  function mergeV1(progressV2, progressV1, curriculum, now) {
+    const T = TA();
+    if (!isNum(now)) throw new TypeError(`now must be a time in epoch milliseconds, supplied by the caller (got ${String(now)}).`);
+    if (!curriculum || typeof curriculum.units !== 'function' || typeof curriculum.concept !== 'function') throw new TypeError('curriculum must be a TrussCurriculum registry.');
+    const n = normaliseProgressV2(progressV2, curriculum);
+    if (!n.progress) throw new TypeError(n.newer ? `version ${n.newer} progress is newer than this TrussLab: nothing is merged into it.` : `progressV2 must be a version 2 progress record (${n.error}).`);
+    let p = n.progress;
+    const absorbed = { completed: [], exercises: [], challenges: [] }, pending = { completed: [], exercises: [], challenges: [] };
+    const result = () => ({ progress: p, changed: absorbed.completed.length + absorbed.exercises.length + absorbed.challenges.length > 0, absorbed, pending });
+    if (progressV1 === null || progressV1 === undefined) return result();
+    if (!isObj(progressV1) || progressV1.version !== 1) throw new TypeError('progressV1 must be a version 1 progress record, as loadProgress returns it.');
+    const v1 = normalise(progressV1);
+    const legacyUnits = curriculum.units().filter((u) => isObj(u) && isObj(u.legacy));
+    const owner = (pred) => legacyUnits.find(pred) || null;
+    const ownsAlias = (u, id) => asArr(u.legacy.aliases).indexOf(id) >= 0;
+    const tagsOf = (u, ids) => {
+      const tags = isObj(u.legacy.itemTags) ? u.legacy.itemTags : {};
+      for (const id of ids) if (Array.isArray(tags[id])) return tags[id].filter(isStr);
+      return [];
+    };
+    const done = (kind, id) => p.legacy.v1[kind].indexOf(id) >= 0;
+    const mark = (kind, id) => { p.legacy.v1[kind].push(id); absorbed[kind].push(id); };
+    const evidence = (id, concepts) => { if (concepts.length) p = T.recordV1Fact(p, { item: id, concepts }, curriculum, null, now); };
+
+    v1.completed.forEach((lesson) => {
+      if (done('completed', lesson)) return;
+      const u = owner((x) => x.legacy.lessonId === lesson);
+      if (!u) { pending.completed.push(lesson); return; }
+      const before = isObj(p.units[u.id]) ? p.units[u.id].status : undefined;
+      if (before === undefined || before === 'not-started' || before === 'in-progress') {
+        p.units[u.id] = Object.assign(isObj(p.units[u.id]) ? p.units[u.id] : {}, { status: 'completed-v1', since: now });
+      }
+      const after = p.units[u.id].status;
+      const covers = asArr(u.legacy.covers).filter(isStr);
+      if ((after === 'complete' || after === 'completed-v1') && covers.length) p = T.recordIntroduced(p, covers, now);
+      mark('completed', lesson);
+    });
+    Object.keys(v1.exercises).forEach((id) => {
+      if (done('exercises', id)) return;
+      const u = owner((x) => ownsAlias(x, id));
+      if (!u) { pending.exercises.push(id); return; }
+      if (/^predict:/.test(id)) p.aliases[id] = true;
+      evidence(id, tagsOf(u, [id]));
+      mark('exercises', id);
+    });
+    Object.keys(v1.challenges).forEach((cid) => {
+      if (done('challenges', cid)) return;
+      const alias = `challenge:${cid}`;
+      const u = owner((x) => ownsAlias(x, alias));
+      if (!u) { pending.challenges.push(cid); return; }
+      p.aliases[alias] = true;
+      evidence(alias, tagsOf(u, [alias, cid]));
+      mark('challenges', cid);
+    });
+    if (absorbed.completed.length + absorbed.exercises.length + absorbed.challenges.length) p.legacy.v1.mergedAt = now;
+    return result();
+  }
+
+  /**
+   * Start-up (architecture §3.2 steps 5.2–5.3, §10.4): reads version 2 from `key`, then version 1 from the matching v1
+   * key (read only, through loadProgress), merges v1 into v2, and writes v2 only if the merge absorbed something.
+   *   - v2 read failed, no storage, or newer: no merge and no write (progress is null for these);
+   *   - v1 read throws, or v1 text is unreadable: no merge (nothing recorded as merged); it is retried next time.
+   * The v1 key is never written, backed up or removed here. Returns { load, status, progress, v1, merge, save }.
+   */
+  function openProgressV2(storage, key, curriculum, now) {
+    const k = v2Keys(key);
+    const v1Key = k.key === PROGRESS_V2_KEYS.smoke ? PROGRESS_KEYS.smoke : PROGRESS_KEYS.user;
+    const load = loadProgressV2(storage, k.key, curriculum);
+    const out = { load, status: load.status, progress: load.progress, v1: null, merge: null, save: null };
+    if (!load.progress) return out;
+    const r1 = loadProgress(storage, v1Key);
+    out.v1 = { ok: r1.ok, unreadable: r1.unreadable !== undefined, error: r1.error };
+    if (!r1.ok || r1.unreadable !== undefined) return out;
+    out.merge = mergeV1(load.progress, r1.progress, curriculum, now);
+    out.progress = out.merge.progress;
+    if (out.merge.changed) out.save = saveProgressV2(storage, k.key, out.progress, load.status);
+    return out;
+  }
+
   return Object.freeze({
     LESSONS, lesson: (id) => LESSONS.find((l) => l.id === id) || null,
     evaluateChallenge, checkAnswer,
     PROGRESS_KEYS, emptyProgress, normaliseProgress: normalise, loadProgress, saveProgress,
+    // version 2 (Phase 2 milestone 2.5)
+    PROGRESS_V2_KEYS, PROGRESS_V2_MAX_BYTES, progressV2BackupKeys,
+    emptyProgressV2, normaliseProgressV2, loadProgressV2, saveProgressV2, mergeV1, openProgressV2,
   });
 });

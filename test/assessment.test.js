@@ -740,6 +740,85 @@ testCase('Needs reinforcement: set, clear, and history kept (§9.5)', () => {
 });
 
 /* =====================================================================
+ * Stored run counters ConceptProgress.runs (maintainer decision on review E3 of 2.4, 2026-12-07; architecture §9.5;
+ * milestone 2.5). The rule of §9.5 is unchanged; only where the two runs are kept changed: from the trimmed
+ * attempts (8 kept, shared by every source) to two stored counters updated once per record.
+ * ===================================================================== */
+testCase('Stored run counters (review E3, §9.5)', () => {
+  const t = ALPHA_AT + DAY;
+  const runs = (p) => p.concepts.alpha.runs;
+  const flagged = () => review(review(demonstratedA1(T0), 'A1.q12', false, t), 'A1.q2', false, t + DAY);
+  let p = demonstratedA1(T0);
+  check('a demonstrated concept starts with runs { fail: 0, ok: 0 }', same(runs(p), { fail: 0, ok: 0 }));
+  p = flagged();
+  check('two failed reviews: runs.fail = 2, ok = 0, and the flag is set', same(runs(p), { fail: 2, ok: 0 }) && p.concepts.alpha.reinforce === true);
+  // The case of review E3: one correct review, seven practice answers, a second correct review.
+  p = review(p, 'A1.q3', true, t + 2 * DAY);
+  check('one correct review: ok = 1, fail reset to 0, the flag stays (clearAfterCorrect 2)', same(runs(p), { fail: 0, ok: 1 }) && p.concepts.alpha.reinforce === true);
+  for (let i = 0; i < 7; i++) p = practice(p, i % 2 ? 'A1.q4' : 'A1.q5', i % 3 === 0, t + 2 * DAY + (i + 1) * 60000);
+  check('seven practice answers (right and wrong, untagged) neither count nor reset the runs', same(runs(p), { fail: 0, ok: 1 }));
+  p = review(p, 'A1.q14', true, t + 3 * DAY);
+  check('E3: the first correct review has been trimmed from the 8 kept attempts ...', p.concepts.alpha.attempts.length === 8 && !p.concepts.alpha.attempts.some((r) => r.via === 'review' && r.item === 'A1.q3'));
+  check('E3: ... and the second correct review still clears the flag (ok = 2 from the stored counter)', same(runs(p), { fail: 0, ok: 2 }) && p.concepts.alpha.reinforce === false);
+  check('E3: the 2.4 reading of the kept attempts would have found only one correct review here', TA.deriveRuns(p.concepts.alpha, 'alpha', W).ok === 1);
+  // The same trimming case for failures: the fail run survives eight practice records in between.
+  p = review(demonstratedA1(T0), 'A1.q12', false, t);
+  for (let i = 0; i < 8; i++) p = practice(p, 'A1.q4', true, t + (i + 1) * 60000);
+  p = review(p, 'A1.q2', false, t + DAY);
+  check('a failed review, eight practice answers, a failed review: fail = 2 and the flag is set (reinforceAfterFailures 2)', same(runs(p), { fail: 2, ok: 0 }) && p.concepts.alpha.reinforce === true);
+  // Boundaries, with overrides to show the thresholds are read from the config.
+  const cfg3 = { clearAfterCorrect: 3 };
+  let q = flagged();
+  q = TA.recordAttempt(q, { item: 'A1.q3', seed: 31, ok: true, via: 'review' }, W, cfg3, t + 2 * DAY);
+  for (let i = 0; i < 7; i++) q = TA.recordAttempt(q, { item: 'A1.q4', seed: 40 + i, ok: true, via: 'practice' }, W, cfg3, t + 2 * DAY + (i + 1) * 60000);
+  q = TA.recordAttempt(q, { item: 'A1.q5', seed: 32, ok: true, via: 'review' }, W, cfg3, t + 3 * DAY);
+  check('clearAfterCorrect 3: two correct reviews (ok = 2, one below the threshold) do not clear the flag', q.concepts.alpha.runs.ok === 2 && q.concepts.alpha.reinforce === true);
+  q = TA.recordAttempt(q, { item: 'A1.q14', seed: 33, ok: true, via: 'review' }, W, cfg3, t + 4 * DAY);
+  check('clearAfterCorrect 3: the third (ok = 3, at the threshold) clears it', q.concepts.alpha.runs.ok === 3 && q.concepts.alpha.reinforce === false);
+  const cfgF = { reinforceAfterFailures: 3 };
+  q = demonstratedA1(T0);
+  [0, 1].forEach((i) => { q = TA.recordAttempt(q, { item: 'A1.q2', seed: 50 + i, ok: false, via: 'review' }, W, cfgF, t + i * DAY); });
+  check('reinforceAfterFailures 3: two failures (fail = 2) do not set the flag', q.concepts.alpha.runs.fail === 2 && q.concepts.alpha.reinforce === false);
+  q = TA.recordAttempt(q, { item: 'A1.q3', seed: 52, ok: false, via: 'review' }, W, cfgF, t + 2 * DAY);
+  check('reinforceAfterFailures 3: the third failure (fail = 3) sets it', q.concepts.alpha.runs.fail === 3 && q.concepts.alpha.reinforce === true);
+  // What resets which run.
+  p = review(review(flagged(), 'A1.q3', true, t + 2 * DAY), 'A1.q12', true, t + 3 * DAY, undefined, { hints: 2 });
+  check('a correct review with the final hint resets both runs (and does not clear the flag)', same(runs(p), { fail: 0, ok: 0 }) && p.concepts.alpha.reinforce === true);
+  p = practice(review(flagged(), 'A1.q3', true, t + 2 * DAY), 'A1.q4', false, t + 2 * DAY + 60000, { misconception: 'mis.alpha' });
+  check('a practice answer tagged with the concept\'s misconception resets ok (and keeps the flag set)', same(runs(p), { fail: 0, ok: 0 }) && p.concepts.alpha.reinforce === true);
+  p = review(p, 'A1.q5', true, t + 3 * DAY);
+  check('... so the next correct review is the first of a new run and does not clear the flag', runs(p).ok === 1 && p.concepts.alpha.reinforce === true);
+  p = TA.recordAttempt(review(flagged(), 'A1.q3', true, t + 2 * DAY), { item: 'A1.q10', seed: null, ok: false, via: 'prediction', misconception: 'mis.alpha' }, W, null, t + 2 * DAY + 60000);
+  check('a prediction tagged with the misconception does not reset ok (a prediction never sets the flag, §9.4.4)', same(runs(p), { fail: 0, ok: 1 }));
+  p = review(review(flagged(), 'A1.q3', true, t + 2 * DAY), 'A1.q3', false, t + 2 * DAY + 1);
+  check('a repeat submission of the same review instance (first: false) neither counts nor resets', p.concepts.alpha.attempts[p.concepts.alpha.attempts.length - 1].first === false && same(runs(p), { fail: 0, ok: 1 }));
+  p = sit(sit(null, W, 'A2', 'check', [false, false, false, false], T0, 1).progress, W, 'B1', 'check', [true, true, true, true, true, true], T0 + DAY, 3).progress;
+  check('dependent records on a concept that is not yet demonstrated never count (runs stay 0)', st(p, 'alpha') !== 'demonstrated' && p.concepts.alpha.attempts.some((r) => r.via === 'dependent') && same(runs(p), { fail: 0, ok: 0 }));
+  // A record without counters (written before milestone 2.5) is given them once, from its kept attempts.
+  const old = JSON.parse(JSON.stringify(review(flagged(), 'A1.q3', true, t + 2 * DAY)));
+  delete old.concepts.alpha.runs;
+  check('deriveRuns on a record without counters reads its kept attempts as 2.4 did: { fail: 0, ok: 1 }', same(TA.deriveRuns(old.concepts.alpha, 'alpha', W), { fail: 0, ok: 1 }));
+  check('deriveRuns of a concept that is not demonstrated is { fail: 0, ok: 0 }', same(TA.deriveRuns({ state: 'practised', attempts: old.concepts.alpha.attempts, demonstratedAt: null }, 'alpha', W), { fail: 0, ok: 0 }));
+  p = review(deepFreeze(old), 'A1.q4', true, t + 3 * DAY);
+  check('the next record on it derives the counters once and then adds itself: ok = 2 clears the flag', same(runs(p), { fail: 0, ok: 2 }) && p.concepts.alpha.reinforce === false);
+  check('the counters are internal: conceptState (what the page reads) does not expose them', !('runs' in TA.conceptState(p, 'alpha', null, t + 3 * DAY)));
+});
+
+testCase('Merged v1 facts: recordV1Fact (architecture §10.4, §9.4.4)', () => {
+  const t = ALPHA_AT + DAY;
+  const base = deepFreeze(review(review(demonstratedA1(T0), 'A1.q12', false, t), 'A1.q2', false, t + DAY));
+  const p = TA.recordV1Fact(base, { item: 'quiz:axial:0', concepts: ['alpha', 'beta', 'alpha'] }, W, null, t + 2 * DAY);
+  const rec = p.concepts.alpha.attempts[p.concepts.alpha.attempts.length - 1];
+  check('one v1 record per tagged concept (duplicates ignored), with the fixed v1 shape', same(rec, { item: 'quiz:axial:0', sittingId: null, at: t + 2 * DAY, seed: null, ok: true, first: false, hints: 0, finalHint: false, level: 1, via: 'v1' })
+    && p.concepts.alpha.attempts.filter((r) => r.via === 'v1').length === 1 && p.concepts.beta.attempts.some((r) => r.via === 'v1'));
+  check('a v1 record never changes the run counters, the flag, the review schedule or the state', same(p.concepts.alpha.runs, base.concepts.alpha.runs) && p.concepts.alpha.reinforce === true && same(p.concepts.alpha.review, base.concepts.alpha.review) && p.concepts.alpha.state === 'demonstrated');
+  let q = null;
+  for (let i = 0; i < 5; i++) q = TA.recordV1Fact(q, { item: `quiz:axial:${i}`, concepts: ['gamma'] }, W, null, T0 + i);
+  check('v1 records count towards practised (3 records) and never demonstrate', st(q, 'gamma') === 'practised' && q.concepts.gamma.demonstratedAt === null);
+  check('the fact must name an item and concept ids', throws(() => TA.recordV1Fact(null, { item: '', concepts: ['a'] }, W, null, T0), TypeError) && throws(() => TA.recordV1Fact(null, { item: 'x', concepts: 'a' }, W, null, T0), TypeError));
+});
+
+/* =====================================================================
  * Review scheduling (§9.6), with fixed timestamps only
  * ===================================================================== */
 testCase('Review scheduling', () => {
@@ -827,8 +906,10 @@ testCase('Serialisation and immutability', () => {
   const text = JSON.stringify(p);
   check('a progress record is plain JSON: written and re-read it is identical', JSON.stringify(JSON.parse(text)) === text && same(JSON.parse(text), p));
   check('top-level collections and the thresholds profile of architecture §10.2', ['units', 'concepts', 'sittings', 'sittingCounters', 'thresholdsProfile'].every((k) => k in p) && p.thresholdsProfile === 'provisional-2026-11');
-  check('ConceptProgress fields (§10.2) on a demonstrated concept', same(Object.keys(p.concepts.alpha).sort(), ['attempts', 'demonstratedAt', 'demonstratedIn', 'introducedAt', 'masteredAt', 'reinforce', 'review', 'state']) && same(Object.keys(p.concepts.alpha.review).sort(), ['due', 'lastReviewAt', 'step']));
-  check('ConceptProgress before demonstration has no demonstratedIn or review yet', same(Object.keys(p.concepts.zeta || { attempts: 0, demonstratedAt: 0, introducedAt: 0, masteredAt: 0, reinforce: 0, state: 0 }).sort(), ['attempts', 'demonstratedAt', 'introducedAt', 'masteredAt', 'reinforce', 'state']));
+  // Milestone 2.5 adds the stored run counters `runs` (review E3, architecture §9.5) to every ConceptProgress record.
+  check('ConceptProgress fields (§10.2) on a demonstrated concept, with the run counters of milestone 2.5', same(Object.keys(p.concepts.alpha).sort(), ['attempts', 'demonstratedAt', 'demonstratedIn', 'introducedAt', 'masteredAt', 'reinforce', 'review', 'runs', 'state']) && same(Object.keys(p.concepts.alpha.review).sort(), ['due', 'lastReviewAt', 'step']) && same(Object.keys(p.concepts.alpha.runs).sort(), ['fail', 'ok']));
+  const pz = TA.recordIntroduced(p, ['zeta-new'], T0);
+  check('ConceptProgress before demonstration has no demonstratedIn or review yet', same(Object.keys(pz.concepts['zeta-new']).sort(), ['attempts', 'demonstratedAt', 'introducedAt', 'masteredAt', 'reinforce', 'runs', 'state']) && same(pz.concepts['zeta-new'].runs, { fail: 0, ok: 0 }));
   const s = p.sittings['B1:check:1'];
   check('the sitting record of §9.4.1 (its id is the key), with the outcome once completed', same(Object.keys(s).sort(), ['closedAt', 'kind', 'outcome', 'seed', 'slots', 'startedAt', 'status', 'unit']) && same(Object.keys(s.outcome).sort(), ['demonstrated', 'passed']));
   check('slots carry the fields of §9.4.1 plus hints, signature and misconception (needed for dependent evidence, revision 7)', same(Object.keys(s.slots[0]), ['item', 'alt', 'seed', 'answered', 'ok', 'finalHint', 'level', 'hints', 'signature', 'misconception']) && s.slots[3].signature === 'alpha-slip');

@@ -72,13 +72,13 @@ TrussLab keeps sessions and learning progress in `localStorage`. Pages opened fr
 |---|---|---|---|---|
 | Google Chrome 158.0.8127.108 | headless (`--headless=new --dump-dom`) | data kept | **shared** | **shared** (`location.origin` is `file://`) |
 | Mozilla Firefox 158.0.1 | headless (`--headless --screenshot`) | data kept | separate | separate (`location.origin` is `null`; storage is kept per file) |
-| Safari | not checked (it cannot be driven headless without changing its settings) | — | — | — |
+| Safari | **NOT TESTED** (it cannot be driven headless without changing its settings; the maintainer accepted this gap on 2026-12-13) | — | — | — |
 
 What this means:
 
 - **Chrome (and probably other Chromium browsers)**: every local HTML page shares one storage area. Two copies of TrussLab in different folders see the same session and the same progress, and so do an older and a newer copy, which is the case the version 1 → version 2 progress design protects (architecture §10.1, §10.4). Any other local HTML page could read the progress, which holds no names and no free text, only item ids, results and times (architecture §10.5).
 - **Firefox**: storage belongs to the file. Moving or renaming the TrussLab folder, or opening another copy, starts with no saved session or progress. The old data is not lost: it is still there for the old path. Nothing in TrussLab writes over it.
-- **Safari**: to check by hand, put a copy of `index.html` in two folders, open the first, do one lesson exercise, then open the second, and see whether the Learn home shows the same lesson progress. Report the result here.
+- **Safari**: to check by hand, put a copy of `index.html` in two folders, open the first, do one lesson exercise, then open the second, and see whether the Learn home shows the same lesson progress. Report the result here. Until then Safari is **NOT TESTED**, and nothing about its `file://` storage is claimed.
 
 The real page was checked at its `file://` address in headless Chrome, with a throwaway profile seeded by a probe page in another folder, which works because Chrome shares the storage:
 
@@ -87,4 +87,4 @@ The real page was checked at its `file://` address in headless Chrome, with a th
 - a record saved by a newer TrussLab (version 3): unchanged, and the Learn home shows "Your progress was saved by a newer TrussLab";
 - `trusslab.learn.v1`: unchanged in every case.
 
-Not checked: a real double-click from Finder, a visible-browser reload, and Safari.
+Not checked: a real double-click from Finder, a visible-browser reload, and Safari (NOT TESTED, gap accepted by the maintainer on 2026-12-13).

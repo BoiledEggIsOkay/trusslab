@@ -537,6 +537,26 @@ testCase('Progress v2: the failure matrix (roadmap 2.5 tests and acceptance)', (
   s.data.set(K2, newer); // a newer TrussLab in another tab wrote after this page started
   w = TL.saveProgressV2(s, K2, next(), r.status);
   check('[matrix] newer version written after start-up (another tab): refused before writing, and later saves stay refused', !w.saved && w.stage === 'newer' && s.data.get(K2) === newer && r.status.newer === 3 && TL.saveProgressV2(s, K2, next(), r.status).stage === 'newer' && v1Kept(s));
+  // Unreadable text written after start-up (another tab or copy): backed up before it is written over (§10.3, decision 2).
+  const lateJunk = '{"format":"trusslab-learn-progress","version":2,"units":';
+  s = setup();
+  r = TL.loadProgressV2(s, K2, TC);
+  s.data.set(K2, lateJunk);
+  w = TL.saveProgressV2(s, K2, next(), r.status);
+  check('[matrix] unreadable text written after start-up: backed up to .unreadable byte-for-byte before the save writes over it', w.saved && s.data.get(B2) === lateJunk && s.data.get(K2) !== lateJunk && sets(s).indexOf(`set ${B2}`) >= 0 && sets(s).indexOf(`set ${B2}`) < sets(s).indexOf(`set ${K2}`) && v1Kept(s));
+  s = setup();
+  r = TL.loadProgressV2(s, K2, TC);
+  s.data.set(K2, lateJunk);
+  s.failSet.add(B2);
+  w = TL.saveProgressV2(s, K2, next(), r.status);
+  check('[matrix] ... and when that backup fails, the save is refused (stage backup): the unreadable text and v1 byte-for-byte unchanged', !w.saved && w.stage === 'backup' && s.data.get(K2) === lateJunk && !s.data.has(B2) && sets(s).indexOf(`set ${K2}`) < 0 && v1Kept(s));
+  // The approved limitation (§10.3, R6): a valid version 2 record from another tab is written over, without a backup.
+  s = setup();
+  r = TL.loadProgressV2(s, K2, TC);
+  const otherTab = (() => { const p = JSON.parse(G); p.units.O2 = { status: 'in-progress', since: T0 + 8 * DAY }; return JSON.stringify(p); })();
+  s.data.set(K2, otherTab);
+  w = TL.saveProgressV2(s, K2, next(), r.status);
+  check('[matrix] a valid v2 record from another tab is written over (the later write wins; a known limitation), with no backup', w.saved && s.data.get(K2) !== otherTab && !s.data.has(B2) && v1Kept(s));
 
   // 6. the primary write throws (quota)
   s = setup();

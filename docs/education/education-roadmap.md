@@ -526,7 +526,7 @@ Exact checks: architecture §12.4.
 
 1. **Purpose:** prove the architecture end to end on real content before scaling.
 2. **Scope:** O1, O2, F1 (CB standard); F-X8 stage 1. The prototype `draft` records from Phase 2 are rewritten as reviewed content and set to `ready`. Their ids, concepts, terms and items are kept or retired with `supersededBy`, never reused. The infrastructure was already validated against them (VS1–VS10), so schema gaps found here should be small.
-3. **Prerequisites:** Phase 2 complete.
+3. **Prerequisites:** Phase 2 complete; the progress storage capacity evaluation of architecture §10.2 (bounded history, compact representation, browser quota) done and its result decided by the maintainer (2026-12-13, after the milestone 2.5 readiness audit).
 4. **Affected files:** `content/orientation.js`, `content/physics-foundations.js`, `physics.js` (if functions are missing), tests, `test/browser-smoke.js`.
 5. **Work:** CB, plus a smoke scenario walking O1 → O2 (test-out) → F1 (predict → explore → items → evidence).
 6. **Engineering risks:** the first real content exposes schema gaps. Fix them in the infrastructure with tests, in a separate commit inside the milestone, and record them.

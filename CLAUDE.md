@@ -48,7 +48,7 @@ Saved sessions live in `localStorage` under `trusslab.session.v2`; `trusslab.ses
 
 ## Tests
 
-- Headless: `.claude/skills/trusslab-testing/scripts/check.sh` syntax-checks every `.js` file and runs every `test/*.test.js` suite. Today: `fea-core` 41, `model` 722 (with the nine examples at λ = 1 against the regression baseline `test/fixtures/examples-baseline.js`), `education` 203, `design` 61, `lessons` 202, `curriculum` 153, `glossary` 90, `physics` 98, `assessment` 332 checks.
+- Headless: `.claude/skills/trusslab-testing/scripts/check.sh` syntax-checks every `.js` file and runs every `test/*.test.js` suite. Today: `fea-core` 41, `model` 722 (with the nine examples at λ = 1 against the regression baseline `test/fixtures/examples-baseline.js`), `education` 203, `design` 61, `lessons` 205, `curriculum` 153, `glossary` 90, `physics` 98, `assessment` 332 checks.
 - Browser smoke test (`test/browser-smoke.js`), in two modes:
   - `index.html?smoke` runs every scenario against the real page and must end with PASS.
   - `index.html?smoke=selftest` adds one deliberately failing scenario. It ends with PASS only if exactly that scenario fails and every clean-up check still passes, which shows that a failing test cannot damage the user's work.
@@ -74,8 +74,9 @@ The rules and decisions behind each milestone are in `README.md` and in `trussla
 
 - Rev 12, educational expansion Phase 1 (milestones 1.1–1.4, specified in `docs/education/`): roller, determinacy and method-of-joints explanations with `TrussEducation.staticDeterminacy`; zero-force reasons with `TrussEducation.zeroForceReason` (symmetry only where exact); λ is the "load multiplier" in all user-visible text (internal `loadFactor` ids unchanged); documentation drift (E12) corrected.
 - Rev 14, educational expansion Phase 2, milestones 2.1–2.4 (`docs/education/education-roadmap.md` §4): the curriculum registry, eight content files with the 76 unit outlines and the O1, O2, F1 draft prototypes, and the content lint (2.1); glossary, equation cards and notation (2.2); `TrussPhysics` (2.3); `TrussAssessment` (2.4). Vertical-slice checks VS1–VS3 and VS5–VS7 pass headless. Maintainer decisions after the 2.4 review: presentation seeds for generated items (architecture §9.4.2) and stored reinforcement run counters, to be implemented in 2.5 (§9.5).
+- `584681f` Rev 15, milestone 2.5 (`docs/education/education-roadmap.md` §4, 2.5): progress v2 under `trusslab.learn.v2` (verified writes, numbered backups, newer-version refusal, unknown fields kept, 512 KiB limit), the idempotent v1 merge (pending until 2.6 registers L1–L6), stored presentation seeds and run counters. The six decisions of architecture §10.3 approved by the maintainer on 2026-12-13; follow-up: decision 1 and 2 wording, a regression test for unreadable text appearing after start-up, the measured size headroom (6.5 %) with a capacity evaluation required before Phase 3 (architecture §10.2), and Safari recorded as NOT TESTED.
 
-Next: milestone 2.5, progress v2 persistence and the v1 merge (`docs/education/education-roadmap.md` §4, 2.5).
+Next: milestone 2.6, the six existing lessons as legacy units L1–L6 (`docs/education/education-roadmap.md` §4, 2.6).
 
 Not planned for now: an AI tutor, beam or frame elements, 3D, dynamics, brute-force optimisation, automated grading of written reasoning, gamification.
 

@@ -651,6 +651,29 @@
     return p;
   }
 
+  /**
+   * The evidence of a v2-era prediction or challenge of a legacy lesson (architecture §9.4.4 row `legacy`; milestone
+   * 2.6), met for the first time: one record per tagged concept, { item: the alias (predict:<example> or
+   * challenge:<id>), sittingId: null, at: now, seed: null, ok: true, first: true, hints: 0, finalHint: false, level: 1,
+   * via: 'legacy' }, through the same record path as every other source. Practice evidence only: it counts towards
+   * practised and never demonstrates, masters, sets or clears needs reinforcement, or changes the run counters.
+   * Quiz answers of a legacy lesson are recorded by recordAttempt in their legacy-check sitting instead.
+   */
+  function recordLegacyFact(progress, fact, curriculum, cfgIn, now) {
+    const cfg = config(cfgIn);
+    needNow(now);
+    needCurriculum(curriculum);
+    if (!isObj(fact) || !/^(predict|challenge):[a-z0-9-]+$/.test(String(fact.item)) || !Array.isArray(fact.concepts) || !fact.concepts.length || !fact.concepts.every(isStr)) {
+      throw new TypeError('fact must be { item, concepts } with a legacy prediction or challenge alias and its tagged concept ids.');
+    }
+    const p = copyProgress(progress);
+    fact.concepts.filter((c, i, a) => a.indexOf(c) === i).forEach((c) => {
+      addRecord(p, c, { item: fact.item, sittingId: null, at: now, seed: null, ok: true, first: true, hints: 0, finalHint: false, level: 1, via: 'legacy' }, curriculum, cfg);
+    });
+    p.thresholdsProfile = cfg.profile;
+    return p;
+  }
+
   /* =====================================================================
    * 4. Sittings (§9.4.1)
    * ===================================================================== */
@@ -810,6 +833,10 @@
         first = !asArr(it.concepts).some((c) => isObj(p.concepts[c]) && asArr(p.concepts[c].attempts).some((r) => r.sittingId === null && r.item === it.id && r.seed === seed && (seed !== null || r.via === via)));
       }
     }
+    // A quiz item of a legacy unit L1–L6 is legacy evidence only, by any route (§9.4.4 row legacy; review E1 of 2.6):
+    // never a review, practice or other answer that could clear needs reinforcement or master a concept.
+    const owner = typeof curriculum.unit === 'function' ? curriculum.unit(unitOfItem(it.id)) : null;
+    if (owner && owner.legacy && via !== 'legacy') throw new RangeError(`item ${it.id} belongs to legacy unit ${owner.id}: it is recorded only with via 'legacy' (in its legacy-check sitting, or outside one), never '${via}'.`);
     if ((via === 'prediction') !== (it.type === 'prediction')) throw new RangeError(`a prediction item is recorded with via 'prediction', and only a prediction item is (item ${it.id}, via ${via}).`);
     const base = { item: it.id, sittingId, at: now, seed, ok: attempt.ok, first, hints, finalHint, level: it.level, via };
     const concepts = asArr(it.concepts);
@@ -864,6 +891,19 @@
     if (s.kind === 'legacy-check') {
       // The legacy rule (§9.7): every slot correct on its first submission. It never demonstrates a concept.
       outcome = { demonstrated: [], passed: s.slots.every((sl) => sl.ok === true) };
+      // Applied from milestone 2.8 (evidence-based legacy completion, DEC-08): a passed sitting makes the legacy unit
+      // complete. It replaces a missing status, in-progress, skipped (taking the unit undoes a skip) and the
+      // self-declared completed-v1; complete and retired stay. The covers concepts become introduced, and nothing more.
+      if (outcome.passed) {
+        const st = isObj(p.units[u.id]) ? p.units[u.id].status : undefined;
+        // retirement is recorded on the curriculum unit (u.status), never in progress (review E2 of 2.8): a retired unit keeps its status
+        if (st !== 'complete' && u.status !== 'retired') p.units[u.id] = { status: 'complete', since: now };
+        asArr(u.legacy && u.legacy.covers).filter(isStr).forEach((c) => {
+          const cp = ensureConcept(p, c);
+          if (cp.state === 'not-started') cp.state = 'introduced';
+          if (cp.introducedAt === null || cp.introducedAt === undefined) cp.introducedAt = now;
+        });
+      }
     } else {
       const taught = s.kind === 'extension-check' ? asArr(u.extension && u.extension.teaches) : asArr(u.teaches);
       const demonstrated = taught.filter((c) => demonstratedBy(s, c, u, curriculum, cfg));
@@ -1021,7 +1061,9 @@
     const cp = isObj(progress.concepts) && isObj(progress.concepts[c]) ? progress.concepts[c] : null;
     asArr(cp && cp.attempts).forEach((r) => { last[r.item] = Math.max(last[r.item] === undefined ? -Infinity : last[r.item], r.at); });
     const items = (typeof cur.itemsFor === 'function' ? cur.itemsFor({ concept: c }) : [])
-      .filter((it) => ['prediction', 'explain', 'model-task'].indexOf(it.type) < 0 && !used.has(it.id));
+      .filter((it) => ['prediction', 'explain', 'model-task'].indexOf(it.type) < 0 && !used.has(it.id))
+      // never a legacy unit's quiz item (§9.4.4 row legacy: legacy evidence never masters or clears needs reinforcement)
+      .filter((it) => { const u = typeof cur.unit === 'function' ? cur.unit(unitOfItem(it.id)) : null; return !(u && u.legacy); });
     if (!items.length) return null;
     items.sort((a, b) => ((last[a.id] === undefined ? -Infinity : last[a.id]) - (last[b.id] === undefined ? -Infinity : last[b.id])) || (a.id < b.id ? -1 : 1));
     return items[0];
@@ -1162,6 +1204,8 @@
     conceptState, unitStatus, requiredLevel, dueReviews, reviewSet, skip,
     // milestone 2.5: the stored run counters (review E3) and merged v1 facts (§10.4), for lessons.js
     deriveRuns, recordV1Fact,
+    // milestone 2.6: v2-era legacy predictions and challenges (§9.4.4 row legacy)
+    recordLegacyFact,
     lintItems,
   });
 });

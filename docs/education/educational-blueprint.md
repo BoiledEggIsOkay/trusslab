@@ -1594,7 +1594,7 @@ Existing challenge ids and exercise ids are kept as aliases, so migrated progres
 - Each legacy quiz item and challenge is tagged, in milestone 2.6, only with the concepts it actually tests, and the tags are checked in that milestone's engineering review. For example:
   - `stress-limit` tests axial stress (and single-member sizing);
   - `predict-all` tests tension and compression;
-  - `stable-truss`, `three-restraints` and `fix-mechanism` test stability and triangulation.
+  - `three-restraints` and `fix-mechanism` test stability and triangulation; `stable-truss` tests stability only, because any stable, loaded model of three members passes it, triangulated or not (tags as reviewed in milestone 2.6; architecture §10.4: only the concepts the criteria test).
 - Legacy attempts are practice evidence. They count towards *practised*, and never towards *demonstrated* or *mastered*.
 - A legacy unit's own status (`complete` or `completed-v1`) is a fact about the lesson, not about concept mastery.
 - Retiring a legacy unit removes nothing:

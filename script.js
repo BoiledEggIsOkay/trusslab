@@ -153,8 +153,10 @@
   // An undo snapshot is the model in file format version 2, the session ids of its load cases, and its import notes.
   // The ids let undo and redo keep the load case or combination you are looking at: switching is not an edit and is
   // never undone. The notes describe the file the model came from, so undoing an Open… brings back the earlier model's notes.
+  // In an experiment sandbox the snapshot also holds its SP11 parameter values, so undo restores them with the model (review R1 of 2.7).
   const snapshot = () => JSON.stringify({ model: serialize(state.model), caseUids: state.model.loadCases.map((c) => c.uid),
-    comboUids: state.model.combinations.map((c) => c.uid), importNotes: state.importNotes });
+    comboUids: state.model.combinations.map((c) => c.uid), importNotes: state.importNotes,
+    sandboxParams: contexts.active !== 'project' && activeSandbox() ? activeSandbox().params : undefined });
   function pushUndo(snap) {
     history.undo.push(snap || snapshot());
     if (history.undo.length > history.max) history.undo.shift();
@@ -179,6 +181,8 @@
     state.activeGroup = state.model.groups[gi] || state.model.groups[0];
     state.editGroup = ei >= 0 ? state.model.groups[ei] || null : null;
     state.memberStart = null;
+    const sb = activeSandbox();
+    if (sb && obj.sandboxParams && typeof obj.sandboxParams === 'object') { sb.params = obj.sandboxParams; renderSandboxBar(); }
     clearSelection(false);
     modelChanged({ groups: true, materials: true });
   }
@@ -199,6 +203,282 @@
     $('#btnRedo').disabled = !history.redo.length;
   }
 
+  /* ---------------------------------------------------------------------
+   * Contexts: the project and experiment sandboxes (Phase 2 milestone 2.7; architecture §8, DEC-05, SP4–SP6, SP11)
+   *
+   * The page shows one model at a time through `state` and `history`. An experiment runs in a sandbox: an in-memory
+   * context with its own model, results, view, selection, history, λ and target SF, design state and activity
+   * states. Switching context copies exactly the fields of CONTEXT_FIELDS out of `state` (park) and back (install);
+   * `state` itself stays the same object (I9). The project is the only context ever persisted: the session writer
+   * reads projectContext() (I1), whichever context is on screen. Sandboxes are never stored (I8, I13): a reload
+   * discards them. Every switch commits the focused field first, then parks, installs, resets the tool to Select,
+   * clears transient pointer state, rebuilds every model-bound panel and re-solves (I6, I10, I11).
+   * --------------------------------------------------------------------- */
+  const CONTEXT_FIELDS = Object.freeze({
+    state: Object.freeze(['model', 'res', 'comboRuns', 'stale', 'view', 'sel', 'hover', 'tableHover', 'drag', 'memberStart',
+      'activeGroup', 'editGroup', 'mechMode', 'mechT0', 'anim', 'importNotes']),
+    settings: Object.freeze(['loadFactor', 'targetSF']), // SP4: per context; every other setting is shared
+    design: Object.freeze(['report', 'reportKey', 'edit', 'families']),
+    learn: Object.freeze(['predict', 'joints', 'explorer', 'buildStarted', 'challengeResult']),
+  });
+  const contexts = { project: null, sandboxes: new Map(), active: 'project' }; // project: the parked project Ctx, or null while it is on screen
+  /** The fields of the context on screen, taken out of state (the objects themselves: parking moves, never copies). */
+  function parkContext(ctx) {
+    CONTEXT_FIELDS.state.forEach((f) => { ctx[f] = state[f]; });
+    ctx.analysis = { loadFactor: state.s.loadFactor, targetSF: state.s.targetSF };
+    ctx.history = { undo: history.undo, redo: history.redo };
+    const d = state.design || {};
+    ctx.design = {}; CONTEXT_FIELDS.design.forEach((f) => { ctx.design[f] = d[f]; });
+    ctx.learnActivity = {}; CONTEXT_FIELDS.learn.forEach((f) => { ctx.learnActivity[f] = state.learn[f]; });
+    return ctx;
+  }
+  /** Puts a parked context's fields back into state (the inverse of parkContext). */
+  function installContext(ctx) {
+    CONTEXT_FIELDS.state.forEach((f) => { state[f] = ctx[f]; });
+    state.s.loadFactor = ctx.analysis.loadFactor;
+    state.s.targetSF = ctx.analysis.targetSF;
+    history.undo = ctx.history.undo;
+    history.redo = ctx.history.redo;
+    if (state.design) CONTEXT_FIELDS.design.forEach((f) => { state.design[f] = ctx.design[f]; });
+    CONTEXT_FIELDS.learn.forEach((f) => { state.learn[f] = ctx.learnActivity[f]; });
+  }
+  const activeSandbox = () => (contexts.active === 'project' ? null : contexts.sandboxes.get(contexts.active) || null);
+  /** The project as it is now (I1): the live fields while it is on screen, the parked context otherwise. */
+  function projectContext() {
+    if (contexts.active === 'project') return { model: state.model, view: state.view, importNotes: state.importNotes, analysis: { loadFactor: state.s.loadFactor, targetSF: state.s.targetSF } };
+    return contexts.project;
+  }
+  /** A fresh, empty context for a sandbox: the fields of a page with a newly loaded model. */
+  function newSandboxContext(key, exp, entryParams, model) {
+    return {
+      kind: 'sandbox', sandboxKey: key, experimentId: exp.id, entryParams, params: Object.assign({}, entryParams), openCount: 0, createdAt: Date.now(),
+      model, res: null, comboRuns: null, stale: true, view: exp.view ? Object.assign({}, exp.view) : Object.assign({}, state.view),
+      sel: { nodes: new Set(), members: new Set() }, hover: null, tableHover: null, drag: null, memberStart: null,
+      activeGroup: model.groups[0] || null, editGroup: null, mechMode: 0, mechT0: 0, anim: { start: 0, dur: 750, p: 1 }, importNotes: [],
+      analysis: { loadFactor: exp.loadFactor !== undefined ? exp.loadFactor : DEFAULT_SETTINGS.loadFactor, targetSF: exp.targetSF !== undefined ? exp.targetSF : DEFAULT_SETTINGS.targetSF },
+      history: { undo: [], redo: [] },
+      design: { report: null, reportKey: '', edit: null, families: {} },
+      learnActivity: { predict: null, joints: null, explorer: null, buildStarted: false, challengeResult: null },
+    };
+  }
+  /** `canonical(params)`: keys sorted, so equal parameters give equal sandbox keys (I12). */
+  function canonicalParams(p) {
+    const sort = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().reduce((o, k) => { o[k] = sort(v[k]); return o; }, {}) : Array.isArray(v) ? v.map(sort) : v);
+    return JSON.stringify(sort(p || {}));
+  }
+  const sandboxKeyOf = (expId, entryParams) => `${expId}|${canonicalParams(entryParams)}`;
+  /** Before any switch (I11): the focused field's change handler runs now, while its own context is still installed. */
+  function commitPendingInput() {
+    const a = document.activeElement;
+    if (a && a !== document.body && typeof a.blur === 'function' && (a.tagName === 'INPUT' || a.tagName === 'SELECT' || a.tagName === 'TEXTAREA')) a.blur();
+  }
+  /** After an install: nothing carries over (I11), every model-bound panel is rebuilt (I10), the visible context is re-solved and the per-model caches cleared (I6). */
+  function afterContextInstall() {
+    Object.assign(state, { drag: null, memberStart: null, hover: null, tableHover: null, editGroup: null, spaceDown: false });
+    hideTooltip();
+    predictKeyCache = { res: undefined, lf: undefined, key: '' };
+    // the selection must hold objects of the installed model only
+    state.sel.nodes.forEach((n) => { if (!state.model.nodes.includes(n)) state.sel.nodes.delete(n); });
+    state.sel.members.forEach((e) => { if (!state.model.members.includes(e)) state.sel.members.delete(e); });
+    if (!state.activeGroup || !state.model.groups.includes(state.activeGroup)) state.activeGroup = state.model.groups[0] || null;
+    setTool('select');
+    renderLeftLists();
+    syncSettingsUI();
+    updateUndoButtons();
+    updateZoomLabel();
+    renderModelSub();
+    solve(false);
+    renderInspector();
+    renderTablesIfVisible();
+    if (state.s.workspace === 'design') renderDesignTools();
+    if (state.s.workspace === 'learn') renderLearn();
+    renderSandboxBar();
+    requestRender();
+  }
+  /** Switches the page to `key` ('project' or a sandbox key). */
+  function switchContext(key) {
+    if (key === contexts.active) return;
+    commitPendingInput();
+    if (contexts.active === 'project') contexts.project = parkContext({ kind: 'project', sandboxKey: null, experimentId: null });
+    else parkContext(contexts.sandboxes.get(contexts.active));
+    const target = key === 'project' ? contexts.project : contexts.sandboxes.get(key);
+    installContext(target);
+    if (key === 'project') contexts.project = null;
+    contexts.active = key;
+    afterContextInstall();
+  }
+  /**
+   * The experiments that run in sandboxes. id -> { id, title, build(params) → a fresh model, view?, loadFactor?,
+   * targetSF?, params?: [{ id, label, values: [...] } | { id, label, min, max, step }] (SP11: bounded, declared),
+   * after?(ctx, firstOpen) }. Registered by the Learn activities (§19) and, from milestone 2.8, the curriculum's
+   * structural experiments. `build` never receives or returns a project object: every build is a new object graph (I4).
+   */
+  const EXPERIMENTS = {};
+  /** Whether a value is allowed for a declared parameter (SP11): one of the listed values, or a number within its range and step. */
+  function paramAllowed(decl, v) {
+    if (Array.isArray(decl.values)) return decl.values.some((x) => x === v);
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < decl.min || v > decl.max) return false;
+    const n = (v - decl.min) / decl.step;
+    return Math.abs(n - Math.round(n)) < 1e-9;
+  }
+  /** The entry parameters an experiment accepts: each declared parameter, its value checked; nothing undeclared. */
+  function checkParams(exp, params) {
+    const p = params || {}, decls = exp.params || [];
+    // entry parameters (fixed for the sandbox's life, part of its key) are declared too: entry: { name: [allowed values] }
+    Object.keys(p).forEach((k) => {
+      const entry = exp.entry && exp.entry[k];
+      if (entry) { if (!entry.includes(p[k])) throw new RangeError(`experiment ${exp.id}: ${k} ${JSON.stringify(p[k])} is not one of its entries.`); return; }
+      if (!decls.some((d) => d.id === k)) throw new RangeError(`experiment ${exp.id} has no parameter ${k}.`);
+    });
+    decls.forEach((d) => { if (p[d.id] !== undefined && !paramAllowed(d, p[d.id])) throw new RangeError(`${d.label}: ${p[d.id]} is not an allowed value.`); });
+    return p;
+  }
+  function buildFor(exp, params) {
+    const m = exp.build(params);
+    if (!m || !Array.isArray(m.nodes)) throw new Error(`experiment ${exp.id} did not build a model.`);
+    return m;
+  }
+  /**
+   * Opens experiment `expId` with the entry parameters of the unit that opens it (architecture §8.4). The first open
+   * in this page session builds the sandbox fresh, with the experiment's own λ and target SF (never the project's);
+   * a later open of the same key resumes it exactly as it was left (the bar says so). Returns the sandbox key.
+   */
+  function enterSandbox(expId, entryParams) {
+    const exp = EXPERIMENTS[expId];
+    if (!exp) throw new RangeError(`unknown experiment ${expId}.`);
+    const params = checkParams(exp, entryParams);
+    const key = sandboxKeyOf(expId, params);
+    let ctx = contexts.sandboxes.get(key), first = false;
+    if (!ctx) {
+      ctx = newSandboxContext(key, exp, params, buildFor(exp, Object.assign({}, defaultParams(exp), params)));
+      ctx.params = Object.assign({}, defaultParams(exp), params);
+      contexts.sandboxes.set(key, ctx);
+      first = true;
+    }
+    ctx.openCount++;
+    switchContext(key);
+    if (state.s.workspace !== 'learn') setWorkspace('learn');
+    if (first && !exp.view) fitView();
+    if (exp.after) exp.after(ctx, first);
+    renderSandboxBar();
+    return key;
+  }
+  const defaultParams = (exp) => (exp.params || []).reduce((o, d) => { o[d.id] = d.default !== undefined ? d.default : Array.isArray(d.values) ? d.values[0] : d.min; return o; }, {});
+  /** "Back to my project": parks the sandbox (kept in memory) and installs the project. */
+  function leaveSandbox() {
+    if (contexts.active === 'project') return;
+    switchContext('project');
+  }
+  /** Reset: rebuilds this sandbox from its entry parameters, with an empty history and the experiment's λ and target SF. Not undoable; nothing else changes. */
+  function resetSandbox() {
+    const ctx = activeSandbox();
+    if (!ctx) return;
+    const exp = EXPERIMENTS[ctx.experimentId];
+    const fresh = newSandboxContext(ctx.sandboxKey, exp, ctx.entryParams, buildFor(exp, Object.assign({}, defaultParams(exp), ctx.entryParams)));
+    fresh.params = Object.assign({}, defaultParams(exp), ctx.entryParams);
+    fresh.openCount = ctx.openCount;
+    fresh.createdAt = ctx.createdAt;
+    contexts.sandboxes.set(ctx.sandboxKey, fresh);
+    installContext(fresh);
+    afterContextInstall();
+    if (!exp.view) fitView();
+    if (exp.after) exp.after(fresh, true);
+    toast('Experiment reset: it starts again from the beginning', 'ok');
+    renderSandboxBar();
+  }
+  /** An SP11 parameter control: rebuilds the same sandbox (its key keeps the entry parameters) as one undoable step in its own history. */
+  function setSandboxParam(id, value) {
+    const ctx = activeSandbox();
+    if (!ctx) return false;
+    const exp = EXPERIMENTS[ctx.experimentId], decl = (exp.params || []).find((d) => d.id === id);
+    if (!decl || !paramAllowed(decl, value)) { toast(`${decl ? decl.label : id}: that value is not allowed here`, 'warn'); renderSandboxBar(); return false; }
+    if (ctx.params[id] === value) return true;
+    commitPendingInput();
+    pushUndo();
+    ctx.params = Object.assign({}, ctx.params, { [id]: value });
+    const m = buildFor(exp, ctx.params);
+    state.model = m;
+    state.activeGroup = m.groups[0] || null;
+    state.editGroup = null;
+    state.memberStart = null;
+    clearSelection(false);
+    modelChanged({ groups: true, materials: true });
+    renderSandboxBar();
+    return true;
+  }
+  /**
+   * "Open in Analyze" (architecture §8.4, I2, I3): a copy of the sandbox model, through serialisation (no shared
+   * object), replaces the project model as one project undo step. The sandbox itself is unchanged and resumable.
+   * Asks first when the project has a model; cancelling, or a copy that cannot be made, changes nothing.
+   */
+  function transferToAnalyze() {
+    const ctx = activeSandbox();
+    if (!ctx) return false;
+    if (refuseViewOnly()) return false; // it replaces the project: an edit, refused on phones (DEC-06; review R2 of 2.7)
+    commitPendingInput();
+    let copy;
+    try { copy = readModel(JSON.parse(JSON.stringify(serialize(state.model)))).model; }
+    catch (e) { toast(`The experiment model could not be copied: ${e.message}`, 'bad'); return false; }
+    const proj = projectContext();
+    if (proj.model.nodes.length && !confirm('Replace your project with this experiment model? Your project stays one Ctrl+Z away.')) return false;
+    const title = (EXPERIMENTS[ctx.experimentId] || {}).title || ctx.experimentId;
+    switchContext('project');
+    pushUndo();
+    loadModel(copy, null, [{ msg: `Opened from the experiment “${title}”` }]);
+    setWorkspace('analyze');
+    toast('Your previous model is one Ctrl+Z away', 'ok');
+    return true;
+  }
+  const focusLost = () => !document.activeElement || document.activeElement === document.body;
+  /**
+   * Runs render(), which replaces the contents of `box`, and gives the keyboard focus back to the same control (same tag
+   * and data attributes) when it was inside. When that control is gone or disabled, returns how the focus was used
+   * ('keyboard' or 'pointer'); otherwise ''.
+   */
+  function keepFocus(box, render) {
+    const a = document.activeElement, keyOf = (e) => JSON.stringify(Object.assign({}, e.dataset));
+    const inside = !!a && a !== box && box.contains(a), key = inside ? keyOf(a) : '{}', how = inside && a.matches(':focus-visible') ? 'keyboard' : 'pointer';
+    render();
+    if (!inside || !focusLost()) return '';
+    const same = key === '{}' ? null : Array.from(box.querySelectorAll(a.tagName)).find((e) => !e.disabled && keyOf(e) === key);
+    if (same) same.focus({ preventScroll: true });
+    return focusLost() ? how : '';
+  }
+  /** The sandbox bar: what is on screen, its own λ, Resumed, the declared parameters, and the three actions. */
+  function renderSandboxBar() {
+    const bar = $('#sandboxBar');
+    if (!bar) return;
+    const ctx = activeSandbox();
+    bar.hidden = !ctx;
+    if (!ctx) { bar.innerHTML = ''; return; }
+    const exp = EXPERIMENTS[ctx.experimentId] || { title: ctx.experimentId };
+    const params = (exp.params || []).map((d) => {
+      const v = ctx.params[d.id];
+      const ctl = Array.isArray(d.values)
+        ? `<select class="select" data-sbparam="${esc(d.id)}">${d.values.map((x) => `<option value="${esc(String(x))}"${x === v ? ' selected' : ''}>${esc(d.format ? d.format(x) : String(x))}</option>`).join('')}</select>`
+        : `<input type="number" class="num w5" data-sbparam="${esc(d.id)}" min="${d.min}" max="${d.max}" step="${d.step}" value="${v}">`;
+      return `<label>${esc(d.label)} ${ctl}</label>`;
+    }).join('');
+    keepFocus(bar, () => { bar.innerHTML = `<span class="sb-title">Experiment: ${esc(exp.title)}.</span> <span class="sb-note">Your project is not changed.</span>
+      ${ctx.openCount > 1 ? '<span class="sb-resumed">Resumed: your earlier changes to this experiment are kept. Reset starts it again.</span>' : ''}
+      <span class="sb-lf">This experiment's load multiplier λ = ${esc(inVal(state.s.loadFactor))}</span>
+      ${params ? `<span class="sb-params">${params}</span>` : ''}
+      <span class="sb-actions"><button type="button" class="btn sm" data-sbact="reset">Reset</button><button type="button" class="btn sm" data-sbact="transfer">Open in Analyze</button><button type="button" class="btn sm primary" data-sbact="leave">Back to my project</button></span>`; });
+    bar.querySelectorAll('[data-sbact]').forEach((b) => b.addEventListener('click', () => {
+      const a = b.dataset.sbact;
+      if (a === 'reset') resetSandbox();
+      else if (a === 'transfer') { if (transferToAnalyze() && focusLost()) canvas.focus(); }
+      else { leaveSandbox(); if (focusLost()) focusLearn(`[data-lact="model"], [data-learn-act="empty"], [data-xopen="${ctx.experimentId}"]`); toast('Back to your project', 'ok'); }
+    }));
+    bar.querySelectorAll('[data-sbparam]').forEach((el) => el.addEventListener('change', () => {
+      const d = (exp.params || []).find((x) => x.id === el.dataset.sbparam);
+      const raw = el.value, val = Array.isArray(d.values) ? d.values.find((x) => String(x) === raw) : Number(raw);
+      setSandboxParam(d.id, val === undefined ? raw : val);
+      // setSandboxParam blurs the field (I11) and the bar is rendered again: the same control keeps the focus
+      if (focusLost()) { const again = Array.from(bar.querySelectorAll('[data-sbparam]')).find((x) => x.dataset.sbparam === d.id); if (again) again.focus(); }
+    }));
+  }
+
   /** index.html?smoke runs the browser smoke test (test/browser-smoke.js). Smoke mode keeps its sessions
    *  under separate keys, so the user's saved sessions are never read or written. */
   const SMOKE = /^\?(?:.*&)?smoke(?:[=&]|$)/.test(location.search);
@@ -210,10 +490,14 @@
    *  readFailed: keys whose read threw at start-up; until a reload nothing is written, since a session may be there. */
   const storageStatus = { migrationPending: false, corruptV2: null, readFailed: [] };
   let saveTimer = 0; // 0 = no autosave pending
+  /** The session to store: always the project (I1), with its own λ and target SF (SP4), whatever is on screen. */
   function sessionToSave() {
     const keep = {};
     for (const k of Object.keys(DEFAULT_SETTINGS)) keep[k] = state.s[k];
-    return { model: state.model, settings: keep, view: state.view, importNotes: state.importNotes };
+    const pc = projectContext();
+    keep.loadFactor = pc.analysis.loadFactor;
+    keep.targetSF = pc.analysis.targetSF;
+    return { model: pc.model, settings: keep, view: pc.view, importNotes: pc.importNotes };
   }
   /** Saves the session now (verified; see saveStoredSession) and shows or clears the status-bar note. */
   function saveNow() {
@@ -1735,6 +2019,7 @@
     $('#btnAutoScale').classList.toggle('on', state.s.autoScale);
   }
   function syncSettingsUI() {
+    renderSandboxBar(); // the experiment's own λ is shown in the sandbox bar
     const s = state.s;
     $$('#segGrid button').forEach((b) => b.classList.toggle('on', +b.dataset.grid === s.grid));
     $$('#segColor button').forEach((b) => b.classList.toggle('on', b.dataset.color === s.colorBy));
@@ -2690,7 +2975,12 @@
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
   const stamp = () => new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16);
-  const baseName = () => (state.model.title || 'truss').replace(/[^\w\-]+/g, '_').replace(/_+/g, '_').slice(0, 40) || 'truss';
+  /** File names of exports: from the visible model; an experiment's output is prefixed experiment-<id> (SP6), so it never passes for the project. */
+  const baseName = () => {
+    const b = (state.model.title || 'truss').replace(/[^\w\-]+/g, '_').replace(/_+/g, '_').slice(0, 40) || 'truss';
+    const sb = activeSandbox();
+    return sb ? `experiment-${String(sb.experimentId).replace(/[^\w\-]+/g, '_')}-${b}` : b;
+  };
   const cnum = (v) => (v === Infinity ? 'inf' : v === -Infinity ? '-inf' : typeof v === 'number' ? (Number.isNaN(v) ? '' : String(v)) : v);
   const csvCell = (v) => { const s = String(cnum(v)); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const csvRow = (arr) => arr.map(csvCell).join(',');
@@ -2745,7 +3035,8 @@
     // the actions exactly as analysed: the active load case, every load and settlement multiplied by λ
     const inp = toAnalysisInput(M, { loadFactor: r.loadFactor });
     const obj = {
-      meta: { app: 'TrussLab 2D Truss FEA & Load Simulator', solver: FEA.VERSION, generated: new Date().toISOString(), units: 'SI base units: m, N, Pa, m^2, m^4; angles in degrees',
+      // context (milestone 2.7, SP6): 'project', or 'experiment <id>' when the report is of an experiment's sandbox
+      meta: { app: 'TrussLab 2D Truss FEA & Load Simulator', context: activeSandbox() ? `experiment ${activeSandbox().experimentId}` : 'project', solver: FEA.VERSION, generated: new Date().toISOString(), units: 'SI base units: m, N, Pa, m^2, m^4; angles in degrees',
         loadCase: M.activeCombination ? null : Object.assign({ id: M.loadCases.indexOf(M.activeCase) + 1, name: M.activeCase.name }, isGeneratedCase(M.activeCase) ? selfWeightMeta(M) : {}),
         combination: M.activeCombination ? combinationMeta(M, M.activeCombination) : null, loadFactor: r.loadFactor, loadFactorScales: 'nodal loads and prescribed settlements', targetSF: state.s.targetSF },
       model: serialize(M),
@@ -2907,7 +3198,10 @@
     draw(performance.now());
     canvas.toBlob((b) => { if (b) download(`${baseName()}-${stamp()}.png`, 'image/png', b); else toast('Could not create the image', 'bad'); });
   }
-  function exportModel() { download(`${baseName()}.truss.json`, 'application/json', JSON.stringify(serialize(state.model), null, 2)); toast('Model saved as JSON', 'ok'); }
+  function exportModel() {
+    download(`${baseName()}.truss.json`, 'application/json', JSON.stringify(serialize(state.model), null, 2));
+    toast(activeSandbox() ? 'Experiment model saved as JSON (an experiment output, not your project)' : 'Model saved as JSON', 'ok');
+  }
 
   /* =====================================================================
    * 15. Misc UI: toast, help, bottom panel, file open, top bar
@@ -2983,12 +3277,14 @@
       const k = sel.value;
       sel.value = '';
       if (!k) return;
+      leaveSandbox(); // SP6: a global file action acts on the project
       pushUndo();
       loadModel(buildExample(k), `Loaded example: ${EXAMPLES.find((e) => e[0] === k)[1]}`);
     });
     $('#btnNew').addEventListener('click', () => {
       if (refuseViewOnly()) return;
-      if (state.model.nodes.length && !confirm('Start a new empty model? (You can undo this.)')) return;
+      if (projectContext().model.nodes.length && !confirm('Start a new empty model? (You can undo this.)')) return;
+      leaveSandbox(); // SP6
       pushUndo();
       loadModel(emptyModel(), 'New model');
       state.view = { cx: 6, cy: 3, zoom: 50 };
@@ -3003,6 +3299,7 @@
       rd.onload = () => {
         try {
           const res = readModel(JSON.parse(String(rd.result)));
+          leaveSandbox(); // SP6: opening a file replaces the project, never an experiment
           pushUndo();
           const how = res.fromVersion === 1 ? ', converted from file format version 1' : '';
           const notes = res.notes.length ? `. ${plural(res.notes.length, 'import note')} in the health report` : '';
@@ -3117,6 +3414,10 @@
    * whole application state so a test run leaves no trace.
    * ===================================================================== */
   function createTestAdapter() {
+    // A smoke-only experiment (never offered to learners): one bar whose length is a bounded parameter (SP11).
+    EXPERIMENTS['smoke-bar'] = { id: 'smoke-bar', title: 'Smoke test: one bar', loadFactor: 2, targetSF: 2,
+      params: [{ id: 'length', label: 'Length L', values: [2, 3, 4], format: (v) => `${v} m` }],
+      build: (p) => { const m = buildExample('aframe'); m.title = `One bar ${p.length} m`; m.nodes[1].x = m.nodes[0].x + p.length; return m; } };
     const sortKeys = (k, v) => (v && typeof v === 'object' && !Array.isArray(v)
       ? Object.keys(v).sort().reduce((o, key) => { o[key] = v[key]; return o; }, {}) : v);
     const canon = (v) => JSON.stringify(v, sortKeys);
@@ -3161,11 +3462,33 @@
         importNotes: canon(state.importNotes),
         storageStatus: canon(storageStatus),
         learnProgress: canon(state.learnProgress),
+        // Version 2 progress (milestone 2.6: the lessons write it): the page's record and the smoke key's text.
+        learnProgressV2: canon(state.learnProgressV2),
+        learnV2Text: PROGRESS_V2_KEY && STORE ? (() => { try { return STORE.getItem(PROGRESS_V2_KEY); } catch (e) { return null; } })() : null,
+        learnV2Last: progressV2Status.lastSave ? canon(progressV2Status.lastSave) : null,
+        learnMet: canon([...metThisSession].sort()),
+        // Contexts (milestone 2.7, §8.9): which one is on screen, the project, and every sandbox in memory
+        contextActive: contexts.active,
+        projectModel: JSON.stringify(serialize(projectContext().model)),
+        sandboxes: canon([...contexts.sandboxes.values()].map((c) => ({ key: c.sandboxKey, openCount: c.openCount, params: c.params,
+          model: serialize(c === activeSandbox() ? state.model : c.model) })).sort((a, b) => (a.key < b.key ? -1 : 1))),
       });
     }
     function cancelAutosave() { clearTimeout(saveTimer); saveTimer = 0; }
     function restore(snap) {
       cancelAutosave();
+      // Contexts (milestone 2.7): the page returns to the captured project with the captured sandboxes parked. Every
+      // scenario captures with the project on screen; a capture taken inside an experiment is not restorable.
+      if (snap.contextActive !== 'project') throw new Error('restore(): this capture was taken with an experiment on screen; captures are restored from the project only.');
+      contexts.sandboxes.clear(); contexts.project = null; contexts.active = 'project';
+      JSON.parse(snap.sandboxes).forEach((x) => {
+        const id = x.key.split('|')[0], exp = EXPERIMENTS[id];
+        if (!exp) return;
+        const ctx = newSandboxContext(x.key, exp, JSON.parse(x.key.slice(id.length + 1)), deserialize(x.model));
+        ctx.openCount = x.openCount; ctx.params = x.params;
+        contexts.sandboxes.set(x.key, ctx);
+      });
+      predictKeyCache = { res: undefined, lf: undefined, key: '' };
       Object.assign(state, { drag: null, memberStart: null, spaceDown: false, hover: null, tableHover: null });
       hideTooltip();
       state.model = deserialize(JSON.parse(snap.model));
@@ -3191,9 +3514,19 @@
       Object.assign($('#sbSave'), { hidden: sv.hidden, textContent: sv.text, className: sv.className, title: sv.title });
       state.importNotes = JSON.parse(snap.importNotes);
       Object.assign(storageStatus, JSON.parse(snap.storageStatus));
-      if (snap.learnProgress) { state.learnProgress = JSON.parse(snap.learnProgress); saveLearnProgress(); }
+      // Version 1 progress is only read since milestone 2.6: restored in memory, never written. Version 2 is restored in
+      // memory and on its smoke key (smoke mode only: PROGRESS_V2_KEY is the smoke key), so no user key is touched.
+      if (snap.learnProgress) state.learnProgress = JSON.parse(snap.learnProgress);
+      state.learnProgressV2 = snap.learnProgressV2 ? JSON.parse(snap.learnProgressV2) : null;
+      if (SMOKE && STORE && PROGRESS_V2_KEY) {
+        try { if (snap.learnV2Text === null) STORE.removeItem(PROGRESS_V2_KEY); else STORE.setItem(PROGRESS_V2_KEY, snap.learnV2Text); } catch (e) { /* storage unavailable */ }
+        if (progressV2Status.status) progressV2Status.status.lastGood = snap.learnV2Text;
+      }
+      progressV2Status.lastSave = snap.learnV2Last ? JSON.parse(snap.learnV2Last) : null;
+      metThisSession.clear(); JSON.parse(snap.learnMet).forEach((a) => metThisSession.add(a));
       state.viewOnlyTest = null;
       state.learn = { view: 'home' };
+      courseDrafts = false;
       applyViewOnly();
       setTool(snap.tool);
       renderLeftLists();
@@ -3209,6 +3542,7 @@
       applyUiMode();
       applyRightTab();
       applyWorkspaceUI();
+      renderSandboxBar();
       resizeCanvas();
       cancelAutosave(); // the calls above schedule autosaves; the restored state must not be re-saved
     }
@@ -3264,6 +3598,40 @@
       glossarySearch: (query, opts) => (typeof TrussGlossary === 'undefined' ? null : TrussGlossary.search(query, opts).map((t) => t.id)),
       // Phase 2 milestone 2.5 (additive): the version 2 progress key in use (the smoke-test key here) and what start-up
       // did with it ({ key, source, newer, saved, pending }), plus a plain copy of the record it holds in memory.
+      // Phase 2 milestone 2.7 (additive, §8.9): the context on screen ('project' or an experiment id), the project's
+      // model (parked or live, file format version 2), the sandbox keys in memory, an experiment opened as a unit would
+      // open it (the smoke-only experiment 'smoke-bar' has one bounded parameter, for SP11), and a simulated reload.
+      context: () => (activeSandbox() ? activeSandbox().experimentId : 'project'),
+      projectModel: () => serialize(projectContext().model),
+      sandboxKeys: () => [...contexts.sandboxes.keys()],
+      projectSettings: () => Object.assign({}, projectContext().analysis),
+      openExperiment: (id, params) => enterSandbox(id, params),
+      // milestone 2.8 (§8.9): open a unit page (a draft in smoke mode only), and admit drafts on the course map (VS8)
+      openUnit: (id, opts) => { const ok = openUnit(id, opts); if (ok) setWorkspace('learn'); return ok; },
+      setCourseDrafts: (on) => { courseDrafts = !!on; renderLearn(); },
+      learnView: () => state.learn.view,
+      exportBaseName: () => baseName(),
+      reportMeta: () => (state.res ? reportObject(state.res).meta : null),
+      setExperimentParam: (id, value) => setSandboxParam(id, value),
+      /** As a page reload does (§8.4, I13): every sandbox is discarded, the project comes back from the stored (smoke) session, and progress is read again. */
+      simulateReload() {
+        cancelAutosave();
+        contexts.sandboxes.clear(); contexts.project = null; contexts.active = 'project';
+        history.undo = []; history.redo = [];
+        state.learn = { view: 'home' };
+        metThisSession.clear();
+        const session = loadSession();
+        if (!session.restored) { // as start-up with nothing stored: the default example, settings, view and notes (review E2 of 2.7)
+          state.model = buildExample('pratt');
+          state.s.loadFactor = DEFAULT_SETTINGS.loadFactor; state.s.targetSF = DEFAULT_SETTINGS.targetSF;
+          state.importNotes = [];
+        }
+        Object.assign(state, { res: null, comboRuns: null, stale: true, sel: { nodes: new Set(), members: new Set() }, activeGroup: state.model.groups[0] || null, editGroup: null, memberStart: null, mechMode: 0, mechT0: 0 });
+        state.learnProgressV2 = openLearnProgressV2(false);
+        afterContextInstall();
+        cancelAutosave();
+        return { restored: session.restored, sandboxes: contexts.sandboxes.size };
+      },
       learnProgressV2: () => ({ key: PROGRESS_V2_KEY, source: progressV2Status.source, newer: progressV2Status.newer, saved: progressV2Status.lastSave ? progressV2Status.lastSave.saved : null,
         pending: progressV2Status.pending ? JSON.parse(JSON.stringify(progressV2Status.pending)) : null, progress: state.learnProgressV2 ? JSON.parse(JSON.stringify(state.learnProgressV2)) : null }),
     });
@@ -3307,6 +3675,8 @@
   /** Switches the workspace (a presentation setting, saved with the session). */
   function setWorkspace(ws) {
     if (!WORKSPACES.includes(ws)) return;
+    // I7 (milestone 2.7): Analyze and Design always show the project; an experiment on screen is parked first (kept in memory)
+    if (ws !== 'learn' && contexts.active !== 'project') leaveSandbox();
     if (state.s.workspace === ws) { applyWorkspaceUI(); return; }
     state.s.workspace = ws;
     applyWorkspaceUI();
@@ -3464,13 +3834,15 @@
       `<li><button data-example="${k}"><span class="a-icon">${ICON.example}</span><span><span class="a-title">${esc(label)}</span></span><span class="a-meta">Open</span></button></li>`).join('');
     return `<div class="panel-head"><h2>Learn</h2><p>Every number here is the solver's own.</p></div>
       <p class="panel-intro">Learn structural mechanics on a real model: build it, predict how it behaves, and see the equations behind each result.</p>
+      ${courseMapHtml()}
       <ul class="activity-list">${items.map(([k, ic, t, d, meta]) => `<li class="${meta === 'Done' ? 'done' : ''}"><button data-learn="${k}"><span class="a-icon">${ic}</span><span><span class="a-title">${t}</span><span class="a-desc">${d}</span></span><span class="a-meta">${meta}</span></button></li>`).join('')}</ul>
       ${lessonsHomeHtml()}
       <div class="sub-h" style="margin:var(--sp-5) var(--sp-4) var(--sp-2)">Examples to explore</div>
       <ul class="activity-list">${examples}</ul>`;
   }
   function guidedBuildMeta() {
-    if (!EDU || !state.learn.buildStarted) return `${EDU ? EDU.BUILD_STEPS.length : 5} steps`;
+    const sb = activeSandbox();
+    if (!EDU || !sb || sb.experimentId !== 'learn-build') return sandboxFor('learn-build', {}) ? 'Resume' : `${EDU ? EDU.BUILD_STEPS.length : 5} steps`;
     const p = EDU.buildProgress(state.model, R());
     return p.next < 0 ? 'Done' : `step ${p.next + 1} of ${p.steps.length}`;
   }
@@ -3478,18 +3850,33 @@
   function learnActivities() { return LEARN_ACTIVITIES.map((a) => a.item()).filter(Boolean); }
   const LEARN_ACTIVITIES = [];
   const LEARN_VIEWS = {}; // view name -> { render(), bind(box), live() }
+  /*
+   * Milestone 2.7 (architecture §8.8): the activities that change a model run in experiment sandboxes, never on the
+   * learner's project. The guided build starts from an empty model; a prediction exercise and a lesson's worked
+   * example open an example. Each build is a fresh object graph (emptyModel, buildExample; EXAMPLES is not changed).
+   */
+  const EXAMPLE_KEYS = EXAMPLES.map(([k]) => k);
+  EXPERIMENTS['learn-build'] = { id: 'learn-build', title: 'Build your first truss', build: () => emptyModel(), view: { cx: 2, cy: 1.5, zoom: 60 },
+    after: (ctx, first) => { state.learn.buildStarted = true; if (first) setTool('node'); } };
+  EXPERIMENTS['learn-predict'] = { id: 'learn-predict', title: 'Prediction exercise', entry: { example: EXAMPLE_KEYS }, build: (p) => buildExample(p.example),
+    after: () => { state.learn.predict = state.learn.predict || null; } };
+  const LESSON_LIST = window.TrussLessons ? window.TrussLessons.LESSONS : [];
+  EXPERIMENTS['learn-lesson'] = { id: 'learn-lesson', title: 'Lesson model', entry: { lesson: LESSON_LIST.map((l) => l.id) },
+    build: (p) => buildExample(LESSON_LIST.find((l) => l.id === p.lesson).model) };
+  /** The sandbox of an experiment and entry, if one is parked or on screen in this page session. */
+  const sandboxFor = (expId, entry) => contexts.sandboxes.get(sandboxKeyOf(expId, entry)) || null;
 
   /** The guided first truss: a checklist that follows the model. */
   function learnBuildView() {
     if (!EDU) return learnHead('Build your first truss') + '<p class="panel-intro">education.js did not load.</p>';
     const p = EDU.buildProgress(state.model, R());
-    const empty = !state.model.nodes.length, tracking = empty || state.learn.buildStarted;
-    if (empty) state.learn.buildStarted = true;
-    if (!tracking) {
+    // milestone 2.7: the build runs in its own experiment sandbox; it is tracked only there
+    const inBuild = !!activeSandbox() && activeSandbox().experimentId === 'learn-build', parked = sandboxFor('learn-build', {});
+    if (!inBuild) {
       let h = learnHead('Build your first truss', `${p.steps.length} steps`) + '<div class="act-body">';
       h += `<p>Build a small truss yourself, one step at a time. Each step is checked from your model as you go.</p>
-        <p class="note">This starts from an empty model. Your current model stays in the undo history, so Ctrl+Z brings it back.</p>
-        <div class="btn-row"><button class="btn primary" data-learn-act="empty">Start from an empty model</button></div><div class="calc"><ol>`;
+        <p class="note">It starts from an empty model in an experiment of its own: your project is not changed.</p>
+        <div class="btn-row"><button class="btn primary" data-learn-act="empty">${parked ? 'Resume the experiment' : 'Start from an empty model'}</button></div><div class="calc"><ol>`;
       p.steps.forEach((s) => { h += `<li><b>${esc(s.title)}</b></li>`; });
       return h + '</ol></div></div>';
     }
@@ -3592,9 +3979,10 @@
   }
   function bindPredict(box) {
     box.querySelectorAll('[data-predict-ex]').forEach((b) => b.addEventListener('click', () => {
-      pushUndo();
-      loadModel(buildExample(b.dataset.predictEx), `Prediction exercise: ${EXAMPLES.find((x) => x[0] === b.dataset.predictEx)[1]}`);
-      state.learn.predict = null;
+      // milestone 2.7: the exercise opens in its own sandbox (one per example); the project is not changed
+      const ex = b.dataset.predictEx, resumed = !!sandboxFor('learn-predict', { example: ex });
+      enterSandbox('learn-predict', { example: ex });
+      toast(`${resumed ? 'Resumed the prediction exercise' : 'Prediction exercise'}: ${EXAMPLES.find((x) => x[0] === ex)[1]}`, 'ok');
       refreshAfterPredictChange(); renderLearn();
     }));
     box.querySelectorAll('[data-pselect]').forEach((b) => b.addEventListener('click', () => { const e = state.model.members[+b.dataset.pselect]; if (e) selectOnly('member', e); }));
@@ -4033,9 +4421,10 @@
     box.querySelectorAll('[data-xnav]').forEach((b) => b.addEventListener('click', () => { S.stage += +b.dataset.xnav; S.cell = null; renderLearn(); requestRender(); box.scrollTop = 0; }));
     box.querySelectorAll('[data-xmember]').forEach((b) => b.addEventListener('click', () => { S.member = +b.dataset.xmember; S.cell = null; selectOnly('member', state.model.members[S.member]); }));
     box.querySelectorAll('[data-xexample]').forEach((b) => b.addEventListener('click', () => {
+      leaveSandbox(); // SP6 (review E1 of 2.7): the picker opens an example in the project, never inside an experiment
       pushUndo();
       loadModel(buildExample(b.dataset.xexample), `Solver Explorer: ${EXAMPLES.find((x) => x[0] === b.dataset.xexample)[1]}`);
-      S.stage = 0; S.member = 0; S.cell = null; renderLearn();
+      Object.assign(explorerState(), { stage: 0, member: 0, cell: null }); renderLearn(); // the project's Explorer: leaving swapped it (§8.3)
     }));
     const pickCell = (td) => { S.cell = { r: +td.dataset.r, c: +td.dataset.c }; renderLearn(); const again = $(`#paneLearn td[data-r="${S.cell.r}"][data-c="${S.cell.c}"]`); if (again) again.focus(); };
     box.querySelectorAll('td[data-r]').forEach((td) => {
@@ -4091,26 +4480,27 @@
     progressStatus.unreadable = r.unreadable === undefined ? null : r.unreadable;
     return r.progress;
   }
-  function saveLearnProgress() {
-    if (!TLS || !state.learnProgress) return;
-    progressStatus.lastSave = TLS.saveProgress(STORE, PROGRESS_KEY, state.learnProgress, progressStatus);
-  }
+  /*
+   * Since milestone 2.6 nothing writes version 1 progress: the lessons record to version 2 (below), and the v1 record
+   * read above is only merged into it at start-up (architecture §10.4). The v1 key is never written or removed here.
+   */
   /*
    * Version 2 learning progress (Phase 2 milestone 2.5; architecture §3.2 steps 5.2–5.3, §10). At start-up it is read
    * from trusslab.learn.v2 (the smoke-test key in smoke mode), and the facts of the version 1 progress are merged in
-   * (TrussLessons.openProgressV2): v1 is only read, and v2 is written only when the merge absorbed something. Nothing on
-   * the page shows it yet (milestone 2.8); until milestone 2.6 the lessons keep writing version 1 exactly as before, and
-   * the next start-up merges those facts. Needs curriculum.js and assessment.js: without them v2 is neither read nor
-   * written (architecture §3.3).
+   * (TrussLessons.openProgressV2): v1 is only read, and v2 is written only when the merge absorbed something. Since
+   * milestone 2.6 the lessons (legacy units L1–L6) record here: quiz answers in legacy-check sittings, predictions and
+   * challenges as legacy practice evidence; since 2.8 a lesson is complete when its check is passed in one sitting (Mark as complete was removed). Needs
+   * curriculum.js and assessment.js: without them v2 is neither read nor written (architecture §3.3), and the lessons
+   * still work but record nothing.
    */
   const PROGRESS_V2_KEY = TLS && TLS.PROGRESS_V2_KEYS ? (SMOKE ? TLS.PROGRESS_V2_KEYS.smoke : TLS.PROGRESS_V2_KEYS.user) : null;
-  const progressV2Status = { source: null, newer: null, lastSave: null, pending: null };
-  function openLearnProgressV2() {
+  const progressV2Status = { source: null, newer: null, lastSave: null, pending: null, status: null };
+  function openLearnProgressV2(clearSmoke = true) {
     if (!PROGRESS_V2_KEY || typeof TrussCurriculum === 'undefined' || typeof TrussAssessment === 'undefined') return null;
-    if (SMOKE && STORE) { for (const k of [PROGRESS_V2_KEY].concat(TLS.progressV2BackupKeys(PROGRESS_V2_KEY))) { try { STORE.removeItem(k); } catch (e) { /* storage unavailable */ } } }
+    if (SMOKE && STORE && clearSmoke) { for (const k of [PROGRESS_V2_KEY].concat(TLS.progressV2BackupKeys(PROGRESS_V2_KEY))) { try { STORE.removeItem(k); } catch (e) { /* storage unavailable */ } } }
     try {
       const r = TLS.openProgressV2(STORE, PROGRESS_V2_KEY, TrussCurriculum, Date.now());
-      Object.assign(progressV2Status, { source: r.load.source, newer: r.status.newer, lastSave: r.save, pending: r.merge ? r.merge.pending : null });
+      Object.assign(progressV2Status, { source: r.load.source, newer: r.status.newer, lastSave: r.save, pending: r.merge ? r.merge.pending : null, status: r.status });
       if (r.load.source === 'unreadable') console.warn(`TrussLab: unreadable learning progress was ${r.load.backup && r.load.backup.ok ? `backed up to ${r.load.backup.key}` : 'kept (its backup failed), and is not written over'}.`);
       if (r.save && !r.save.saved) console.warn(`TrussLab: learning progress (version 2) not saved: ${r.save.stage}: ${r.save.error}`);
       return r.progress;
@@ -4128,48 +4518,131 @@
       : r.kept === 'not-kept' ? ' Browser storage also refused to keep a copy of your earlier progress; it is still open in this page.' : '';
     return `Learning progress (version 2) not saved: browser storage refused it.${kept}`;
   }
-  const progressNote = () => (progressStatus.readFailed ? '<p class="note warn-note">Your lesson progress could not be read from browser storage, so it is not saved in this session. Reload the page to try again.</p>'
-    : progressStatus.lastSave && !progressStatus.lastSave.saved ? '<p class="note warn-note">Lesson progress not saved: browser storage is unavailable.</p>' : '') + progressV2Note();
+  const progressNote = () => (progressV2Status.source === 'read-failed' || progressV2Status.source === 'no-storage' ? '<p class="note warn-note">Your learning progress could not be read from browser storage, so it is not saved in this session. Reload the page to try again.</p>' : '') + progressV2Note();
+  /** Whether lesson evidence can be recorded: version 2 progress was opened and may be written (not newer, not read-failed). */
+  const learnV2Ready = () => !!(TLS && state.learnProgressV2 && progressV2Status.status && typeof TrussCurriculum !== 'undefined' && typeof TrussAssessment !== 'undefined');
+  /** Writes version 2 progress (verified; TrussLessons.saveProgressV2). Failures show the note of progressV2Note. */
+  function saveLearnProgressV2() {
+    if (!learnV2Ready()) return;
+    try { progressV2Status.lastSave = TLS.saveProgressV2(STORE, PROGRESS_V2_KEY, state.learnProgressV2, progressV2Status.status); }
+    catch (e) { progressV2Status.lastSave = { saved: false, stage: 'error', error: e && e.message ? e.message : String(e) }; }
+    if (!progressV2Status.lastSave.saved) console.warn(`TrussLab: learning progress (version 2) not saved: ${progressV2Status.lastSave.stage}: ${progressV2Status.lastSave.error}`);
+  }
+  /** Applies a pure change to version 2 progress (a TrussAssessment or TrussLessons function) and saves it; false if not recorded. */
+  function updateLearnV2(change) {
+    if (!learnV2Ready()) return false;
+    try { state.learnProgressV2 = change(state.learnProgressV2); }
+    catch (e) { console.warn(`TrussLab: learning progress not recorded: ${e && e.message ? e.message : e}`); return false; }
+    saveLearnProgressV2();
+    return true;
+  }
+  /** The legacy unit (L1–L6) of a lesson, and its stored status in version 2 progress. */
+  const legacyUnit = (lessonId) => (TLS && typeof TrussCurriculum !== 'undefined' && TLS.legacyUnitOf ? TLS.legacyUnitOf(TrussCurriculum, lessonId) : null);
+  function legacyStatus(lessonId) {
+    const u = legacyUnit(lessonId), p = state.learnProgressV2;
+    return u && p && p.units[u.id] ? p.units[u.id].status : null;
+  }
+  // Evidence-based completion only (DEC-08; review E1 of 2.8): a self-declared completed-v1 lesson is never shown as complete
+  const lessonDone = (lessonId) => legacyStatus(lessonId) === 'complete';
+  /** The lesson the learner was last in (version 2 `current`), or null. */
+  function currentLessonId() {
+    const p = state.learnProgressV2, cur = p && p.current ? TrussCurriculum.unit(p.current.unit) : null;
+    return cur && cur.legacy ? cur.legacy.lessonId : null;
+  }
+  function setCurrentLesson(lessonId) {
+    const u = legacyUnit(lessonId);
+    if (!u || !learnV2Ready() || (state.learnProgressV2.current && state.learnProgressV2.current.unit === u.id)) return;
+    updateLearnV2((p) => Object.assign(JSON.parse(JSON.stringify(p)), { current: { unit: u.id, section: 0 } }));
+  }
+  /**
+   * A quiz answer of a lesson (milestone 2.6; architecture §9.4.1): the first answer after the lesson is opened starts
+   * a legacy-check sitting (abandoning an open one of the same unit), and every answer is recorded in it by
+   * TrussAssessment.recordAttempt, judged by TrussAssessment.check: the first submission of a question fills its slot,
+   * retries after the immediate feedback are later submissions. When every question has an answer the sitting is
+   * closed by the legacy rule. Answers after that, in the same opening, are shown but not recorded again.
+   */
+  function recordLegacyAnswer(l, k, j) {
+    const u = legacyUnit(l.id);
+    if (!u) return;
+    const ls = state.learn.legacySitting;
+    if (ls && ls.lesson === l.id && ls.closed) return;
+    updateLearnV2((p) => {
+      const now = Date.now();
+      let sid = ls && ls.lesson === l.id ? ls.id : null;
+      if (!sid || !p.sittings[sid] || p.sittings[sid].status !== 'open') {
+        const st = TrussAssessment.startSitting(p, { unit: u.id, kind: 'legacy-check' }, TrussCurriculum, null, now, now);
+        p = st.progress; sid = st.sittingId;
+      }
+      const it = TrussCurriculum.item(TLS.legacyItemId(l.id, k));
+      const v = TrussAssessment.check(it, null, TLS.legacyOptionId(j));
+      p = TrussAssessment.recordAttempt(p, { item: it.id, sittingId: sid, ok: v.ok }, TrussCurriculum, null, now);
+      const closed = p.sittings[sid].slots.every((sl) => sl.answered !== null);
+      if (closed) {
+        const r = TrussAssessment.closeSitting(p, sid, TrussCurriculum, null, now);
+        p = r.progress;
+        // milestone 2.8: the legacy rule completes the lesson (assessment.js); say so here
+        setTimeout(() => toast(r.outcome && r.outcome.passed ? `Lesson ${l.number} complete: every question right the first time` : 'Check finished: open the lesson again to try for every question right the first time', r.outcome && r.outcome.passed ? 'ok' : 'info'), 0);
+      }
+      state.learn.legacySitting = { lesson: l.id, id: sid, closed };
+      return p;
+    });
+  }
+  /** A lesson's prediction or challenge met (predict:<example>, challenge:<id>): legacy practice evidence, once. */
+  function recordLegacyAlias(alias) {
+    updateLearnV2((p) => TLS.recordLegacyAlias(p, alias, TrussCurriculum, Date.now()).progress);
+  }
   /** Which example the model on screen is (unchanged), or ''. Used to show worked examples and to record exercises. */
   let exampleSerials = null;
   function exampleKeyOf(model) {
     if (!exampleSerials) exampleSerials = new Map(EXAMPLES.map(([k]) => [JSON.stringify(serialize(buildExample(k))), k]));
     return exampleSerials.get(JSON.stringify(serialize(model))) || '';
   }
+  /**
+   * A prediction exercise met (milestone 11): recorded to version 2 when a legacy lesson owns it (predict:pratt). It is
+   * also remembered for this page session, so lesson 2's challenge can still be met when version 2 progress is not
+   * available (newer, unreadable storage, a module missing), as it could before milestone 2.6.
+   */
+  const metThisSession = new Set();
   function recordExercise(id) {
-    if (!state.learnProgress || state.learnProgress.exercises[id]) return;
-    state.learnProgress.exercises[id] = true;
-    saveLearnProgress();
+    if (!/^predict:/.test(id)) return;
+    metThisSession.add(id);
+    recordLegacyAlias(id);
+  }
+  /** The prediction and challenge aliases met: stored in version 2, or met in this page session. */
+  function metAliases() {
+    const out = Object.assign({}, state.learnProgressV2 ? state.learnProgressV2.aliases : {});
+    metThisSession.forEach((a) => { out[a] = true; });
+    return out;
   }
   /** Lessons on the Learn home: progress, and a "continue" entry. */
   function lessonsHomeHtml() {
     if (!TLS) return '';
-    const p = state.learnProgress || TLS.emptyProgress();
-    const cur = p.current ? TLS.lesson(p.current) : null;
-    let h = `<div class="sub-h" style="margin:var(--sp-5) var(--sp-4) var(--sp-2)">Lessons <small>${p.completed.length} of ${TLS.LESSONS.length} complete</small></div><ul class="activity-list">`;
-    if (cur && !p.completed.includes(cur.id)) h += `<li><button data-lesson="${cur.id}"><span class="a-icon">${ICON.cont}</span><span><span class="a-title">Continue: lesson ${cur.number}</span><span class="a-desc">${esc(cur.title)}</span></span><span class="a-meta">Open</span></button></li>`;
+    const curId = currentLessonId(), cur = curId ? TLS.lesson(curId) : null;
+    const self = TLS.LESSONS.filter((x) => legacyStatus(x.id) === 'completed-v1').length;
+    let h = `<div class="sub-h" style="margin:var(--sp-5) var(--sp-4) var(--sp-2)">Lessons <small>${TLS.LESSONS.filter((x) => legacyStatus(x.id) === 'complete').length} of ${TLS.LESSONS.length} complete${self ? `, ${self} marked complete (self-declared)` : ''}</small></div><ul class="activity-list">`;
+    if (cur && !lessonDone(cur.id)) h += `<li><button data-lesson="${cur.id}" data-from="continue"><span class="a-icon">${ICON.cont}</span><span><span class="a-title">Continue: lesson ${cur.number}</span><span class="a-desc">${esc(cur.title)}</span></span><span class="a-meta">Open</span></button></li>`;
     h += TLS.LESSONS.map((l) => {
-      const done = p.completed.includes(l.id);
-      return `<li class="${done ? 'done' : ''}"><button data-lesson="${l.id}"><span class="a-icon">${ICON.lesson}</span><span><span class="a-title">${l.number}. ${esc(l.title)}</span><span class="a-desc">${esc(l.objectives[0])}</span></span><span class="a-meta">${done ? '✓ done' : ''}</span></button></li>`;
+      const done = lessonDone(l.id);
+      return `<li class="${done ? 'done' : ''}"><button data-lesson="${l.id}"><span class="a-icon">${ICON.lesson}</span><span><span class="a-title">${l.number}. ${esc(l.title)}</span><span class="a-desc">${esc(l.objectives[0])}</span></span><span class="a-meta">${legacyStatus(l.id) === 'complete' ? '✓ Complete' : legacyStatus(l.id) === 'completed-v1' ? 'Marked complete (self-declared)' : ''}</span></button></li>`;
     }).join('');
     return h + '</ul>' + progressNote();
   }
   function lessonView() {
     const l = TLS && TLS.lesson(state.learn.lesson);
     if (!l) return learnHead('Lesson') + '<p class="panel-intro">This lesson is not available.</p>';
-    const p = state.learnProgress || TLS.emptyProgress(), r = R(), onModel = exampleKeyOf(state.model) === l.model;
+    const r = R(), onModel = exampleKeyOf(state.model) === l.model;
     const exLabel = (EXAMPLES.find((x) => x[0] === l.model) || ['', l.model])[1];
-    const done = p.completed.includes(l.id);
-    let h = learnHead(`Lesson ${l.number}: ${esc(l.title)}`, `${done ? '✓ Complete. ' : ''}Lesson ${l.number} of ${TLS.LESSONS.length}`) + '<div class="act-body">';
-    h += `<div class="progress-dots" aria-label="Lessons">${TLS.LESSONS.map((x) => `<i class="${p.completed.includes(x.id) ? 'on' : ''}" title="Lesson ${x.number}${p.completed.includes(x.id) ? ': complete' : ''}"></i>`).join('')}</div>`;
+    const done = lessonDone(l.id) || legacyStatus(l.id) === 'completed-v1', selfDeclared = legacyStatus(l.id) === 'completed-v1';
+    let h = learnHead(`Lesson ${l.number}: ${esc(l.title)}`, `${done ? (selfDeclared ? '✓ Marked complete (self-declared). ' : '✓ Complete. ') : ''}Lesson ${l.number} of ${TLS.LESSONS.length}`) + '<div class="act-body">';
+    h += `<div class="progress-dots" aria-label="Lessons">${TLS.LESSONS.map((x) => `<i class="${lessonDone(x.id) ? 'on' : ''}" title="Lesson ${x.number}${lessonDone(x.id) ? ': complete' : legacyStatus(x.id) === 'completed-v1' ? ': marked complete (self-declared)' : ''}"></i>`).join('')}</div>`;
     h += `<h3>You will learn to</h3><ul class="objectives">${l.objectives.map((o) => `<li>${mathHtml(o)}</li>`).join('')}</ul>`;
     h += `<p class="lesson-meta">Before this: ${l.prerequisites.map(esc).join(' ')}</p>`;
     h += `<p><b>${mathHtml(l.intro)}</b></p>`;
     h += `<h3>Explanation</h3>${l.explanation.map((t) => `<p>${mathHtml(t)}</p>`).join('')}`;
     h += `<h3>Equations</h3>${l.equations.map((e) => `<div class="equation">${mathHtml(e.eq)}</div><p class="note">${mathHtml(e.meaning)}</p>`).join('')}
       <table class="vars">${l.variables.map(([s, m, u]) => `<tr><td>${mathHtml(s)}</td><td>${mathHtml(m)}</td><td>${esc(u)}</td></tr>`).join('')}</table>`;
-    h += '<h3>Worked example</h3>';
-    if (!onModel) h += `<p>The worked example uses the example “${esc(exLabel)}”, so every number is the solver's own.</p><div class="btn-row"><button class="btn sm primary" data-lact="model">Open “${esc(exLabel)}”</button></div><p class="note">Your current model stays in the undo history (Ctrl+Z).</p>`;
+    h += '<h3 data-worked>Worked example</h3>';
+    if (!onModel) h += `<p>The worked example uses the example “${esc(exLabel)}”, so every number is the solver's own.</p><div class="btn-row"><button class="btn sm primary" data-lact="model">${sandboxFor('learn-lesson', { lesson: l.id }) ? 'Resume the experiment' : `Open “${esc(exLabel)}”`}</button></div><p class="note">It opens as an experiment: your project is not changed.</p>`;
     else {
       const w = l.worked(state.model, r);
       h += !w ? '<p class="note">No results to work with yet.</p>' : `<div class="calc"><ol>${w.map((it) => `<li><div class="step-math">${mathHtml(it.text)}${it.q ? `: <span class="v">${esc(it.q.kind === 'count' ? String(it.q.value) : qShow(it.q))}</span>` : ''}</div></li>`).join('')}</ol></div>`;
@@ -4187,12 +4660,13 @@
     h += `<h3>Common misconceptions</h3>${l.misconceptions.map(([wrong, right]) => `<div class="misconception"><b>Not quite:</b> ${mathHtml(wrong)}<br>${mathHtml(right)}</div>`).join('')}`;
     if (l.challenge) {
       const ev = state.learn.challengeResult && state.learn.challengeResult.id === l.challenge.id ? state.learn.challengeResult : null;
-      h += `<h3>Challenge</h3><p>${mathHtml(l.challenge.text)}</p><div class="btn-row"><button class="btn sm primary" data-lact="challenge">Check my model</button>${p.challenges[l.challenge.id] ? '<span class="verdict-ok">✓ done before</span>' : ''}</div>`;
+      h += `<h3>Challenge</h3><p>${mathHtml(l.challenge.text)}</p><div class="btn-row"><button class="btn sm primary" data-lact="challenge">Check my model</button>${state.learnProgressV2 && state.learnProgressV2.aliases[`challenge:${l.challenge.id}`] ? '<span class="verdict-ok">✓ done before</span>' : ''}</div>`;
       if (ev) h += `<ul class="msg-list">${ev.criteria.map((c) => `<li class="${c.pass ? '' : 'e'}" style="list-style:none">${c.pass ? '✓' : '✕'} ${mathHtml(c.label)}</li>`).join('')}</ul>${ev.passed ? '<div class="summary-box">Challenge met: every criterion holds on your model.</div>' : ''}`;
       h += '<p class="note">Challenges are checked on objective criteria from your model and the solver. Written reasoning is not graded.</p>';
     }
     const next = TLS.LESSONS.find((x) => x.number === l.number + 1);
-    h += `</div><div class="step-nav"><button class="btn sm ${done ? '' : 'primary'}" data-lact="complete" ${done ? 'disabled' : ''}>${done ? '✓ Complete' : 'Mark as complete'}</button>${next ? `<button class="btn sm" data-lesson="${next.id}">Lesson ${next.number} &#8594;</button>` : ''}</div>`;
+    // milestone 2.8: no self-declared completion any more; a lesson is complete when its check is passed in one sitting
+    h += `</div><div class="step-nav"><span class="dim">${legacyStatus(l.id) === 'complete' ? '✓ Complete: every question right the first time' : legacyStatus(l.id) === 'completed-v1' ? 'Marked complete (self-declared, in an earlier version). Answer every question right the first time to complete it.' : 'Complete the lesson by answering every question right the first time.'}</span>${next ? `<button class="btn sm" data-lesson="${next.id}">Lesson ${next.number} &#8594;</button>` : ''}</div>`;
     return h + progressNote();
   }
   function bindLesson(box) {
@@ -4202,29 +4676,30 @@
       const k = +b.dataset.quiz, j = +b.dataset.opt;
       state.learn.answers = state.learn.answers || {};
       state.learn.answers[`${l.id}:${k}`] = j;
-      if (TLS.checkAnswer(l, k, j).correct) recordExercise(`quiz:${l.id}:${k}`);
+      recordLegacyAnswer(l, k, j);
       renderLearn();
+      const asked = $(`#paneLearn [data-quiz="${k}"]`), why = asked && asked.closest('.quiz').querySelector('.why');
+      if (why) announce(why.textContent.trim());
     }));
     box.querySelectorAll('[data-lact]').forEach((b) => b.addEventListener('click', () => {
       const a = b.dataset.lact;
-      if (a === 'model') { pushUndo(); loadModel(buildExample(l.model), `Lesson ${l.number}: ${EXAMPLES.find((x) => x[0] === l.model)[1]}`); renderLearn(); }
-      else if (a === 'activity') {
+      if (a === 'model') { // milestone 2.7: the lesson's model opens in its own sandbox; the project is not changed
+        const resumed = !!sandboxFor('learn-lesson', { lesson: l.id });
+        const inPane = box.contains(document.activeElement);
+        enterSandbox('learn-lesson', { lesson: l.id });
+        toast(`${resumed ? 'Resumed' : 'Opened'} the lesson model: ${EXAMPLES.find((x) => x[0] === l.model)[1]}`, 'ok');
+        renderLearn();
+        if (inPane) focusLearn('[data-worked]');
+      } else if (a === 'activity') {
         const act = l.interactive.activity;
-        if (act === 'inspector') { setWorkspace('analyze'); if (state.model.members[0]) selectOnly('member', state.model.members[0]); }
+        // with the lesson model open as an experiment, M1 is selected there (Analyze would show the project, I7)
+        if (act === 'inspector') { if (!activeSandbox()) setWorkspace('analyze'); if (state.model.members[0]) selectOnly('member', state.model.members[0]); }
         else openLearnView(act);
       } else if (a === 'challenge') {
-        const ev = TLS.evaluateChallenge(l, state.model, R(), state.learnProgress);
+        // Lesson 2's challenge reads the prediction exercise predict:pratt, now kept in the version 2 aliases.
+        const ev = TLS.evaluateChallenge(l, state.model, R(), { exercises: metAliases() });
         state.learn.challengeResult = ev;
-        if (ev && ev.passed && state.learnProgress && !state.learnProgress.challenges[ev.id]) { state.learnProgress.challenges[ev.id] = true; saveLearnProgress(); }
-        renderLearn();
-      } else if (a === 'complete') {
-        const p = state.learnProgress;
-        if (!p) return;
-        if (!p.completed.includes(l.id)) p.completed.push(l.id);
-        const next = TLS.LESSONS.find((x) => x.number === l.number + 1);
-        p.current = next ? next.id : l.id;
-        saveLearnProgress();
-        toast(`Lesson ${l.number} complete`, 'ok');
+        if (ev && ev.passed) recordLegacyAlias(`challenge:${ev.id}`);
         renderLearn();
       }
     }));
@@ -4232,19 +4707,463 @@
   function openLesson(id) {
     state.learn.lesson = id;
     state.learn.challengeResult = null;
-    if (state.learnProgress && state.learnProgress.current !== id) { state.learnProgress.current = id; saveLearnProgress(); }
+    state.learn.legacySitting = null; // a new opening of the lesson's check: the next answer starts a new sitting,
+    Object.keys(state.learn.answers || {}).forEach((k) => { if (k.startsWith(`${id}:`)) delete state.learn.answers[k]; }); // with no earlier answer shown (maintainer decision, 2026-12-14)
+    setCurrentLesson(id);
     openLearnView('lesson');
   }
   LEARN_VIEWS.lesson = { render: lessonView, bind: bindLesson, live: true };
 
+  /* ---------- the Learn shell: course map, unit pages, glossary and review (Phase 2 milestone 2.8; architecture §11) ----------
+   * DEC-04 option A (the approved fallback): the curriculum views live here in §19 and register in LEARN_VIEWS, calling
+   * the page functions directly; no learn-ui.js. Every result comes from the DOM-free modules: TrussCurriculum (what
+   * exists, who sees it), TrussGlossary (links, cards, search), TrussPhysics (physics experiments), TrussAssessment
+   * (generation, checking, sittings, evidence, states) and TrussLessons (storage, through updateLearnV2). Nothing here
+   * judges an answer or decides a state. Learners see only ready units and active legacy units (SP8); smoke mode can
+   * admit drafts (VS8) through the adapter. Items are not edits (DEC-06): they work on phones. */
+  const TCU = typeof TrussCurriculum !== 'undefined' ? TrussCurriculum : null;
+  const TGL = typeof TrussGlossary !== 'undefined' ? TrussGlossary : null;
+  const TAS = typeof TrussAssessment !== 'undefined' ? TrussAssessment : null;
+  const PHY = typeof TrussPhysics !== 'undefined' ? TrussPhysics : null;
+  /** The content ctx of architecture §3.4: content functions take everything from it and never name a global. */
+  const contentCtx = (extra) => Object.assign({ FEA, TM: window.TrussModel, TE: EDU, TD: window.TrussDesign, TP: PHY,
+    near: (a, b) => Math.abs(a - b) <= 0.01 * Math.max(Math.abs(b), 1e-300) }, extra || {});
+  let courseDrafts = false; // smoke mode only: admit draft units on the course map (VS8)
+  const canSeeUnit = (u) => !!u && !!TCU && (TCU.isLearnerVisible(u) || (SMOKE && courseDrafts && u.status === 'draft'));
+  const STATUS_TEXT = { 'not-started': 'Not started', 'in-progress': 'In progress', complete: 'Complete', 'tested-out': 'Tested out', skipped: 'Skipped', 'completed-v1': 'Marked complete (self-declared)', retired: 'Retired' };
+  const STATE_TEXT = { 'not-started': 'Not started', introduced: 'Introduced', practised: 'Practised', demonstrated: 'Demonstrated', mastered: 'Mastered' };
+  function unitStatusOf(u) {
+    const p = state.learnProgressV2;
+    if (!p || !TAS) return 'not-started';
+    try { return TAS.unitStatus(p, u.id, TCU); } catch (e) { return 'not-started'; }
+  }
+  const learnUi = (unitId) => { state.learn.ui = state.learn.ui || {}; return (state.learn.ui[unitId] = state.learn.ui[unitId] || { predicted: {}, fx: {}, practice: {}, feedback: {} }); };
+  /** Text with explicit [[term]] links (architecture §6.4): the first occurrence in the unit is a button that opens the definition. */
+  function termTokensHtml(tokens) {
+    return tokens.map((tk) => {
+      if (tk.t === 'text') return mathHtml(tk.v);
+      if (tk.first && !tk.unknown) return `<button type="button" class="term-link" data-term="${esc(tk.id)}" aria-expanded="false">${esc(tk.v)}</button>`;
+      return mathHtml(tk.v);
+    }).join('');
+  }
+  let unitLinks = null; // path -> tokens, for the unit page being rendered
+  function linked(path, text) {
+    if (unitLinks && unitLinks.has(path)) return termTokensHtml(unitLinks.get(path));
+    return TGL ? termTokensHtml(TGL.parse(String(text || ''))) : mathHtml(text || '');
+  }
+  const qText = (q) => (q && q.kind === 'count' ? fmt(q.value) : q ? qSI(q) : '');
+  const tokensHtml = (toks) => (Array.isArray(toks) ? toks : [toks]).map((t) => (typeof t === 'string' ? (TGL ? termTokensHtml(TGL.parse(t)) : mathHtml(t)) : t && t.q ? `<span class="v">${esc(qText(t.q))}</span>` : '')).join('');
+
+  /** The course map (architecture §11.2): domains with their units, "Next for you", reviews due, and the lessons. */
+  function courseMapHtml() {
+    if (!TCU || !TCU.isSealed()) return '<p class="note warn-note">The curriculum did not load.</p>';
+    const p = state.learnProgressV2, now = Date.now();
+    const statuses = SMOKE && courseDrafts ? ['ready', 'draft'] : ['ready'];
+    const done = (id) => ['complete', 'tested-out'].includes(unitStatusOf(TCU.unit(id)));
+    let next = null;
+    try { next = TCU.recommendNext(done, { statuses }); } catch (e) { next = null; }
+    let h = '<div class="sub-h" style="margin:var(--sp-5) var(--sp-4) var(--sp-2)">Course</div><div class="course-map">';
+    const nu = next ? TCU.unit(next) : null; // the legacy lessons rank first while they are active (recommendNext): offered as the lesson
+    if (nu && canSeeUnit(nu)) h += `<p class="next-for-you">Next for you: ${nu.legacy ? `<button type="button" class="btn sm primary" data-lesson="${esc(nu.legacy.lessonId)}" data-from="next">Lesson ${esc(nu.id.slice(1))}: ${esc(nu.title)}</button>`
+      : `<button type="button" class="btn sm primary" data-unit="${esc(next)}" data-from="next">${esc(next)}: ${esc(nu.title)}</button>`}</p>`;
+    const due = p && TAS ? TAS.dueReviews(p, now) : [];
+    if (due.length) h += `<p><button type="button" class="btn sm" data-learn="review">Due for review (about ${Math.max(1, Math.round(Math.min(due.length, 5) * 1))} min)</button></p>`;
+    h += '<p><button type="button" class="btn sm quiet" data-learn="glossary">Glossary</button></p>';
+    // While no domain has a unit to open yet, the outline is one disclosure, so the activities and lessons below stay in view
+    const anyUnit = TCU.domains().some((d) => TCU.units({ domain: d.id }).some(canSeeUnit));
+    if (!anyUnit) h += '<details class="explain course-outline"><summary>The course outline: eight domains, with units arriving in later updates</summary>';
+    TCU.domains().forEach((d) => {
+      const us = TCU.units({ domain: d.id }).filter(canSeeUnit);
+      h += `<h3 class="course-domain">${esc(d.title)}</h3>`;
+      if (!us.length) { h += '<p class="note">Coming later</p>'; return; }
+      h += `<ul class="activity-list">${us.map((u) => `<li><button type="button" data-unit="${esc(u.id)}"><span><span class="a-title">${esc(u.id)}: ${esc(u.title)}</span><span class="a-desc">${esc(u.tier)}${u.status === 'draft' ? ' · draft (smoke test only)' : ''}</span></span><span class="a-meta unit-status">${esc(STATUS_TEXT[unitStatusOf(u)] || '')}</span></button></li>`).join('')}</ul>`;
+    });
+    if (!anyUnit) h += '</details>';
+    return h + '</div>';
+  }
+
+  /* --- unit pages (architecture §11.3): one renderer per section kind --- */
+  function openUnit(id, opts) {
+    const u = TCU && TCU.unit(id);
+    if (!u || u.legacy) return false;
+    if (!canSeeUnit(u) && !(SMOKE && opts && opts.allowDraft && u.status === 'draft')) { toast('This unit is not available yet', 'warn'); return false; }
+    state.learn.unit = id;
+    // opening a unit introduces its concepts (§9.5 introduced), stored once; it is not evidence
+    const taught = (u.teaches || []).filter((c) => { const cp = state.learnProgressV2 && state.learnProgressV2.concepts[c]; return !cp || cp.state === 'not-started'; });
+    if (taught.length && TAS) updateLearnV2((p) => TAS.recordIntroduced(p, taught, Date.now()));
+    if (state.learnProgressV2 && (!state.learnProgressV2.current || state.learnProgressV2.current.unit !== id)) updateLearnV2((p) => Object.assign(JSON.parse(JSON.stringify(p)), { current: { unit: id, section: 0 } }));
+    openLearnView('unit');
+    return true;
+  }
+  function itemParams(it, seed) { return it.generate ? TAS.generate(it, seed) : {}; }
+  /** One item instance: its prompt, and its answer control (choice, prediction options, or a numeric field with its unit). */
+  function itemHtml(it, seed, key, opts) {
+    const o = opts || {};
+    if (it.type === 'model-task' && isViewOnly()) return '<p class="note">Needs a tablet or computer: this step edits a structure.</p>';
+    const params = itemParams(it, seed);
+    let h = `<div class="quiz item" data-ikey="${esc(key)}"><div class="q">${tokensHtml(TAS.prompt(it, params))}</div>`;
+    if (it.type === 'choice' || (it.type === 'prediction' && (it.options || []).length)) {
+      const order = TAS.optionOrder(it, it.generate || o.shuffle ? seed : null) || it.options.map((x) => x.id);
+      h += `<div class="opts" role="group" aria-label="Answer">${order.map((oid) => { const op = it.options.find((x) => x.id === oid);
+        return `<button type="button" data-iopt="${esc(oid)}" data-ikey="${esc(key)}" aria-pressed="${o.chosen === oid}" ${o.locked ? 'disabled' : ''}>${tokensHtml(op.text)}</button>`; }).join('')}</div>`;
+    } else if (it.type === 'numeric') {
+      h += `<div class="row"><label>Answer <input type="text" inputmode="decimal" class="num w6" data-inum="${esc(key)}" aria-label="Answer in ${esc(it.unit.display)}" ${o.locked ? 'disabled' : ''}></label> <span>${esc(it.unit.display)}</span>
+        <button type="button" class="btn sm" data-isubmit="${esc(key)}" ${o.locked ? 'disabled' : ''}>Check</button></div>`;
+    } else h += `<p class="note">This item type is shown in a later milestone.</p>`;
+    if (o.feedback) h += `<p class="why" role="status">${o.feedback}</p>`;
+    return h + '</div>';
+  }
+  const verdictText = (v, it) => (v.ok ? '<span class="verdict-ok">✓ Right.</span> ' : '<span class="verdict-bad">✕ Not quite.</span> ') + (v.feedback ? tokensHtml(v.feedback) : '')
+    + (!v.ok && v.unitSuspect ? ` <span class="note">The size is off by a factor 10^${v.unitSuspect}: check the unit.</span>` : '');
+  function equationCardHtml(id) {
+    const c = TGL && TGL.equationCard(id);
+    if (!c) return '';
+    const vars = (c.variables || []).map((v) => `<tr><td>${mathHtml(v.sym || '')}</td><td>${esc((v.term && v.term.term) || v.name || '')}</td><td>${esc(v.unit && v.unit.si ? v.unit.si : '')}</td></tr>`).join('');
+    return `<div class="eq-card"><div class="equation">${mathHtml(c.statement)}</div>${c.plain ? `<p class="note">${linked('', c.plain)}</p>` : ''}
+      ${vars ? `<table class="vars">${vars}</table>` : ''}
+      <details class="explain" ${openIfGuided()}><summary>Assumptions and limits</summary>${(c.assumptions || []).map((a) => `<p>${linked('', a)}</p>`).join('')}${c.validWhen ? `<p><b>Valid when:</b> ${linked('', c.validWhen)}</p>` : ''}${c.notValidWhen ? `<p><b>Not valid when:</b> ${linked('', c.notValidWhen)}</p>` : ''}</details></div>`;
+  }
+  /** A physics experiment (TrussPhysics): bounded inputs, the scene as SVG, its text description; values only once the prediction is committed (§11.4). */
+  function physicsHtml(x, u, gated) {
+    const ui = learnUi(u.id), inputs = ui.fx[x.id] = ui.fx[x.id] || {};
+    const ph = x.physics, vals = {};
+    ph.inputs.forEach((i) => { vals[i.name] = inputs[i.name] !== undefined ? inputs[i.name] : i.default; });
+    const fn = ph.fn.split('.').reduce((o, k) => (o ? o[k] : undefined), PHY);
+    const res = typeof fn === 'function' ? fn(vals) : null, scene = res && PHY.scenes[ph.scene] ? PHY.scenes[ph.scene](res) : null;
+    let h = `<div class="experiment" data-xid="${esc(x.id)}"><p><b>${esc(x.title)}</b></p>`;
+    h += ph.inputs.map((i) => `<label class="row">${esc(i.label)} <input type="range" data-xin="${esc(i.name)}" min="${i.min}" max="${i.max}" step="${i.step}" value="${vals[i.name]}" aria-label="${esc(i.label)}">
+      <input type="text" class="num w5" data-xnum="${esc(i.name)}" value="${vals[i.name]}" aria-label="${esc(i.label)}, value in m"></label>`).join('');
+    if (!PHY) return h + '<p class="note warn-note">This experiment needs physics.js, which did not load.</p></div>';
+    if (scene) {
+      const vb = scene.viewBox, sw = vb[2] / 300;
+      const desc = gated ? 'A square and its grid; the values appear once you commit your prediction.' : scene.description.map((t) => (typeof t === 'string' ? t : qText(t.q))).join('');
+      h += `<svg class="scene" viewBox="${vb.join(' ')}" role="img" aria-labelledby="sc-${esc(x.id)}-t sc-${esc(x.id)}-d" style="max-width:280px;transform:scaleY(-1)"><title id="sc-${esc(x.id)}-t">${esc(x.title)}</title><desc id="sc-${esc(x.id)}-d">${esc(desc)}</desc>
+        ${scene.items.map((it) => it.kind === 'polygon' ? `<polygon points="${it.points.map((pt) => pt.join(',')).join(' ')}" fill="none" stroke="currentColor" stroke-width="${sw * 2}"/>`
+          : it.kind === 'line' ? `<line x1="${it.x1}" y1="${it.y1}" x2="${it.x2}" y2="${it.y2}" stroke="currentColor" stroke-opacity="0.45" stroke-width="${sw}"/>`
+          : it.kind === 'dim' ? `<line x1="${it.x1}" y1="${it.y1}" x2="${it.x2}" y2="${it.y2}" stroke="currentColor" stroke-width="${sw}"/>` : '').join('')}</svg>`;
+      h += `<p class="note" aria-live="polite">${gated ? 'Commit your prediction above to see the values.' : scene.description.map((t) => (typeof t === 'string' ? mathHtml(t) : `<span class="v">${esc(qText(t.q))}</span>`)).join('')}</p>`;
+    }
+    return h + '</div>';
+  }
+  /** A structural experiment opens in a sandbox (milestone 2.7); its definition comes from the registry (build(ctx, params)). */
+  function structuralHtml(x) {
+    const parked = sandboxFor(x.id, {}), here = activeSandbox() && activeSandbox().experimentId === x.id;
+    return `<div class="experiment"><p><b>${esc(x.title)}</b>: ${linked('', x.objective)}</p><div class="btn-row">${here ? '<span class="note">Open on the canvas: your project is not changed.</span>'
+      : `<button type="button" class="btn sm primary" data-xopen="${esc(x.id)}">${parked ? 'Resume the experiment' : 'Open the experiment'}</button>`}</div></div>`;
+  }
+  /**
+   * The committed prediction for an item: this page session's, or one stored in progress (a prediction committed before
+   * a reload stays committed, architecture §8.4, and is never asked again). Its observation comes from the item's own
+   * outcome through TrussAssessment.check; a stored one records only whether it matched, so the choice is shown only
+   * when it can be told (it matched, or the item has two options).
+   */
+  function predictionOf(u, itemId) {
+    const ui = learnUi(u.id);
+    if (ui.predicted[itemId]) return ui.predicted[itemId];
+    const it = TCU.item(itemId), p = state.learnProgressV2;
+    if (!it || !p || !TAS) return null;
+    const rec = (it.concepts || []).map((c) => p.concepts[c]).filter(Boolean).flatMap((cp) => cp.attempts || []).filter((a) => a.via === 'prediction' && a.item === itemId).pop();
+    if (!rec) return null;
+    const observed = TAS.check(it, {}, it.options[0].id, null, contentCtx()).observed;
+    const other = it.options.length === 2 ? it.options.find((o) => o.id !== observed).id : null;
+    return (ui.predicted[itemId] = { choice: rec.ok ? observed : other, observed, ok: rec.ok, stored: true });
+  }
+  function sectionHtml(s, i, u) {
+    const ui = learnUi(u.id), p = `sections[${i}]`;
+    switch (s.kind) {
+      case 'situation': case 'connect': return `<div class="u-sec u-${s.kind}"><p>${linked(`${p}.text`, s.text)}</p></div>`;
+      case 'apply': { const x = s.experiment && TCU.experiment(s.experiment);
+        return `<div class="u-sec u-apply"><h3>Apply</h3><p>${linked(`${p}.text`, s.text)}</p>${x && x.kind === 'structural' ? structuralHtml(x) : ''}</div>`; }
+      case 'predict': {
+        const it = TCU.item(s.item), pr = predictionOf(u, s.item);
+        let h = `<div class="u-sec u-predict"><h3>Predict first</h3><p>${linked(`${p}.prompt`, s.prompt)}</p>`;
+        h += itemHtml(it, null, `predict:${it.id}`, { chosen: pr && pr.choice, locked: !!pr });
+        if (pr) h += `<p class="why" role="status">You predicted “${esc((it.options.find((o) => o.id === pr.choice) || {}).text || pr.choice)}”. Observed: “${esc((it.options.find((o) => o.id === pr.observed) || {}).text || pr.observed)}”. ${pr.ok ? 'Your prediction matched.' : 'The observation differs from your prediction: the explanation below says why.'}</p>`;
+        return h + '</div>'; }
+      case 'explore': { const x = TCU.experiment(s.experiment), gate = u.sections.find((t) => t.kind === 'predict' && t.revealAfter >= i && i > u.sections.indexOf(t));
+        const gated = !!gate && !predictionOf(u, gate.item);
+        return `<div class="u-sec u-explore"><h3>Explore</h3><p>${linked(`${p}.task`, s.task)}</p>${!x ? '' : x.kind === 'physics' ? physicsHtml(x, u, gated) : structuralHtml(x)}</div>`; }
+      case 'explain': {
+        const plain = (s.plain || []).map((t, j) => `<p>${linked(`${p}.plain[${j}]`, t)}</p>`).join(''), formal = (s.formal || []).map((t, j) => `<p>${linked(`${p}.formal[${j}]`, t)}</p>`).join('');
+        // VS4: both texts in both modes; Guided opens the plain one, Technical the formal one
+        return `<div class="u-sec u-explain"><h3>Explanation</h3>${isTechnical() ? `${formal}<details class="explain"><summary>In plain words</summary>${plain}</details>` : `${plain}<details class="explain"><summary>Formally</summary>${formal}</details>`}</div>`; }
+      case 'name': return `<div class="u-sec u-name"><h3>Words to know</h3><dl class="terms">${(s.terms || []).map((id) => { const t = TCU.term(id); return t ? `<dt>${esc(t.term)}</dt><dd>${linked('', t.plain)}</dd>` : ''; }).join('')}</dl></div>`;
+      case 'formalise': return `<div class="u-sec u-formalise"><h3>The equation</h3>${(s.equations || []).map(equationCardHtml).join('')}</div>`;
+      case 'worked': {
+        let w = null;
+        try { w = s.compute(contentCtx()); } catch (e) { w = null; }
+        let h = `<div class="u-sec u-worked"><h3>Worked example${s.title ? `: ${esc(s.title)}` : ''}</h3><p>${linked(`${p}.problem`, s.problem)}</p>`;
+        h += `<p class="lesson-meta">Assumptions: ${(s.assumptions || []).map((a, j) => linked(`${p}.assumptions[${j}]`, a)).join(' ')}</p>`;
+        if (w) h += `<div class="calc"><ol>${(w.givens || []).map((g) => `<li>Given: ${mathHtml(g.sym)} (${esc(g.name)}) = <span class="v">${esc(qText(g))}</span></li>`).join('')}${(w.steps || []).map((st) => `<li>${linked('', st.text)}${st.q ? `: <span class="v">${mathHtml(st.q.sym)} = ${esc(qText(st.q))}</span>` : ''}</li>`).join('')}</ol></div>`;
+        else h += '<p class="note warn-note">This worked example could not be computed.</p>';
+        return h + `<p>${linked(`${p}.interpretation`, s.interpretation)}</p><p class="note">${linked(`${p}.reasonableness`, s.reasonableness)}</p></div>`; }
+      case 'practice': return `<div class="u-sec u-practice"><h3>Practice</h3>${(s.items || []).map((id) => { const it = TCU.item(id), st = ui.practice[id] = ui.practice[id] || { seed: Date.now() % 4294967296 };
+        return itemHtml(it, st.seed, `practice:${id}`, { feedback: ui.feedback[`practice:${id}`], chosen: st.chosen }); }).join('')}</div>`;
+      case 'misconception': { const m = TCU.misconception(s.id);
+        return m ? `<div class="u-sec misconception"><b>Not quite:</b> ${linked(`${p}.statement`, m.statement)}<br>${linked(`${p}.correction`, m.correction)}</div>` : ''; }
+      case 'check': return `<div class="u-sec u-check">${checkHtml(u)}</div>`;
+      default: return '';
+    }
+  }
+  /** The unit check (§9.4.1): start, resume or start again; no feedback until every slot is answered; the per-concept outcome. */
+  function openSittingOf(u, kind) {
+    const p = state.learnProgressV2;
+    if (!p) return null;
+    const id = Object.keys(p.sittings).find((k) => p.sittings[k].unit === u.id && p.sittings[k].kind === kind && p.sittings[k].status === 'open');
+    return id || null;
+  }
+  function lastClosedOf(u, kind) {
+    const p = state.learnProgressV2;
+    if (!p) return null;
+    const ids = Object.keys(p.sittings).filter((k) => p.sittings[k].unit === u.id && p.sittings[k].kind === kind && p.sittings[k].status === 'completed');
+    return ids.sort((a, b) => p.sittings[b].closedAt - p.sittings[a].closedAt)[0] || null;
+  }
+  function checkHtml(u) {
+    if (!TAS || !state.learnProgressV2) return '<h3>Check</h3><p class="note warn-note">Learning progress is not available in this session, so the check cannot be recorded.</p>';
+    let h = '<h3>Check</h3>';
+    for (const kind of ['check', 'test-out']) {
+      if (kind === 'test-out' && !u.testOut) continue;
+      const sid = openSittingOf(u, kind);
+      if (sid) {
+        const view = TAS.sittingView(state.learnProgressV2, sid);
+        h += `<p class="lesson-meta">${kind === 'test-out' ? 'Test out' : 'Unit check'}: ${view.slots.filter((s) => s.answered).length} of ${view.slots.length} answered. Your answers are judged when every question has one.</p>`;
+        state.learnProgressV2.sittings[sid].slots.forEach((sl, k) => {
+          const alt = sl.alt && isViewOnly() && TCU.item(sl.item).type === 'model-task' ? sl.alt : sl.item, it = TCU.item(alt);
+          h += sl.answered ? `<div class="quiz item"><div class="q">${k + 1}. ${tokensHtml(TAS.prompt(TCU.item(sl.answered), itemParams(TCU.item(sl.answered), sl.seed)))}</div><p class="note">Answered.</p></div>`
+            : itemHtml(it, sl.seed, `sit:${sid}:${k}`, { shuffle: true });
+        });
+        h += `<div class="btn-row"><button type="button" class="btn sm" data-ucheck="again" data-kind="${kind}">Start again</button><button type="button" class="btn sm quiet" data-ucheck="leave" data-kind="${kind}">Leave the check</button></div>`;
+        return h;
+      }
+    }
+    const last = lastClosedOf(u, 'test-out') && (!lastClosedOf(u, 'check') || state.learnProgressV2.sittings[lastClosedOf(u, 'test-out')].closedAt > state.learnProgressV2.sittings[lastClosedOf(u, 'check')].closedAt) ? lastClosedOf(u, 'test-out') : lastClosedOf(u, 'check');
+    if (last) h += outcomeHtml(u, last);
+    h += `<div class="btn-row"><button type="button" class="btn sm primary" data-ucheck="start" data-kind="check">${last ? 'Take the check again' : 'Start the check'}</button>${u.testOut ? '<button type="button" class="btn sm" data-ucheck="start" data-kind="test-out">Test out</button>' : ''}${['skipped', 'complete', 'tested-out'].includes(unitStatusOf(u)) ? '' : '<button type="button" class="btn sm quiet" data-ucheck="skip">Skip this unit</button>'}</div>`;
+    return h;
+  }
+  function outcomeHtml(u, sid) {
+    const p = state.learnProgressV2, view = TAS.sittingView(p, sid), now = Date.now();
+    let h = `<div class="summary-box" role="status"><p><b>${view.kind === 'test-out' ? 'Test out' : 'Unit check'}: ${view.outcome && view.outcome.passed ? 'passed' : 'not passed yet'}.</b> Unit status: ${esc(STATUS_TEXT[unitStatusOf(u)])}.</p>`;
+    view.slots.forEach((sl, k) => { h += `<p>${k + 1}. ${sl.ok ? '<span class="verdict-ok">✓ Right</span>' : '<span class="verdict-bad">✕ Not quite</span>'}</p>`; });
+    h += '<ul>' + (u.teaches || []).map((c) => { const cs = TAS.conceptState(p, c, null, now), t = TCU.concept(c);
+      const held = ['demonstrated', 'mastered'].includes(cs.state), dueAt = cs.review && typeof cs.review.due === 'number' ? cs.review.due : null;
+      const days = dueAt === null ? null : Math.ceil((dueAt - now) / 86400000);
+      const when = !held || dueAt === null ? '' : dueAt <= now ? '. Due for review now' : `. Review in ${days <= 1 ? '1 day' : `${days} days`}`; // review E3 of 2.8
+      return `<li>${esc(STATE_TEXT[cs.state] || cs.state)}: ${esc(t ? t.title : c)}${cs.reinforce ? ' (needs reinforcement)' : ''}${when}</li>`; }).join('') + '</ul></div>';
+    return h;
+  }
+  function unitView() {
+    const u = TCU && TCU.unit(state.learn.unit);
+    if (!u || u.legacy || !(canSeeUnit(u) || (SMOKE && u.status === 'draft'))) return learnHead('Unit') + '<p class="panel-intro">This unit is not available yet.</p>';
+    unitLinks = TGL ? new Map(TGL.linkUnitText(u.id).map((b) => [b.path, b.tokens])) : null;
+    let h = learnHead(`${esc(u.id)}: ${esc(u.title)}`, `${esc(STATUS_TEXT[unitStatusOf(u)] || '')}${u.status === 'draft' ? ' · draft (smoke test only)' : ''}`) + '<div class="act-body unit-page">';
+    h += `<h3>You will learn to</h3><ul class="objectives">${(u.objectives || []).map((o, i) => `<li>${linked(`objectives[${i}].text`, o.text)}</li>`).join('')}</ul>`;
+    const pre = (u.requires || []).filter((id) => !['complete', 'tested-out'].includes(unitStatusOf(TCU.unit(id))));
+    if (pre.length) h += `<p class="lesson-meta">Builds on ${pre.map((id) => esc(`${id}: ${TCU.unit(id).title}`)).join(', ')}. Nothing is locked: you can continue.</p>`;
+    h += (u.sections || []).map((s, i) => sectionHtml(s, i, u)).join('');
+    if (!(u.sections || []).some((s) => s.kind === 'check') && u.check) h += `<div class="u-sec u-check">${checkHtml(u)}</div>`;
+    unitLinks = null;
+    return h + '</div>' + progressNote();
+  }
+  /** Records one answer through TrussAssessment and stores the new progress. False when a check or prediction answer cannot be read: nothing is recorded or shown, and the reason is said. */
+  function answerItem(key, raw) {
+    const u = TCU.unit(state.learn.unit), ui = learnUi(u.id), now = Date.now(), ctx = contentCtx();
+    const [kind, a, b] = key.split(/:(.+)/)[0] === 'sit' ? ['sit', ...key.slice(4).split(/:(?=\d+$)/)] : key.split(/:(.+)/);
+    if (kind === 'predict') {
+      const it = TCU.item(a), v = TAS.check(it, {}, raw, null, ctx);
+      if (!v.valid) { refuseAnswer(v.message || 'Choose an option'); return false; }
+      if (updateLearnV2((p) => TAS.recordAttempt(p, { item: it.id, sittingId: null, seed: null, ok: v.ok, via: 'prediction' }, TCU, null, now)) || !learnV2Ready()) ui.predicted[it.id] = { choice: raw, observed: v.observed, ok: v.ok };
+    } else if (kind === 'practice') {
+      const it = TCU.item(a), st = ui.practice[a], params = itemParams(it, st.seed), v = TAS.check(it, params, raw, null, ctx);
+      if (!v.valid) { ui.feedback[key] = esc(v.message || 'Give an answer.'); return true; }
+      st.chosen = raw;
+      updateLearnV2((p) => TAS.recordAttempt(p, { item: it.id, sittingId: null, seed: it.generate ? st.seed : null, ok: v.ok, via: 'practice', signature: v.signature, misconception: v.misconception }, TCU, null, now));
+      ui.feedback[key] = verdictText(v, it);
+    } else if (kind === 'sit') {
+      const sid = a, k = Number(b), p0 = state.learnProgressV2, sl = p0.sittings[sid].slots[k];
+      const itemId = sl.alt && isViewOnly() && TCU.item(sl.item).type === 'model-task' ? sl.alt : sl.item, it = TCU.item(itemId), v = TAS.check(it, itemParams(it, sl.seed), raw, null, ctx);
+      if (!v.valid) { refuseAnswer(v.message || 'Give an answer'); return false; }
+      updateLearnV2((p) => {
+        let q = TAS.recordAttempt(p, { item: it.id, sittingId: sid, seed: sl.seed, ok: v.ok, signature: v.signature, misconception: v.misconception }, TCU, null, now);
+        if (q.sittings[sid].slots.every((x) => x.answered !== null)) q = TAS.closeSitting(q, sid, TCU, null, now).progress;
+        return q;
+      });
+      if (state.learnProgressV2.sittings[sid] && state.learnProgressV2.sittings[sid].status === 'completed') toast('Check complete: see the result per concept', 'ok');
+    }
+    return true;
+  }
+  const refuseAnswer = (msg) => { toast(msg, 'warn'); announce(`Not recorded: ${msg}`); };
+  /** The rendered item box of an answer key (compared as data, so no selector escaping is involved). */
+  const itemBox = (key) => (key ? Array.from(document.querySelectorAll('#paneLearn .item[data-ikey]')).find((e) => e.dataset.ikey === key) || null : null);
+  /** Says something through the persistent live region (review R1 of 2.8): it survives the pane's re-render. */
+  function announce(text) {
+    const live = $('#learnLive');
+    if (!live) return;
+    live.textContent = '';
+    setTimeout(() => { live.textContent = text; }, 30);
+  }
+  /** The feedback shown for an answer: inside its item, or, for a prediction, the observed outcome after it. */
+  function whyOf(key) {
+    const item = itemBox(key);
+    return item ? item.querySelector('.why') || (/^predict:/.test(key) ? item.parentElement.querySelector('.why') : null) : null;
+  }
+  /**
+   * After an action re-renders the pane, the keyboard focus goes where the learner continues (review R1 of 2.8): the
+   * feedback of the item just answered, else the next unanswered question of the check, else the check's result, else
+   * the first control of the check section.
+   */
+  function focusAfter(key) {
+    const box = $('#paneLearn');
+    if (!box) return;
+    const tryFocus = (el) => { if (!el) return false; if (!el.matches('button, input, select, textarea, a[href]')) el.tabIndex = -1; el.focus(); return true; };
+    if (tryFocus(whyOf(key))) return;
+    if (tryFocus(box.querySelector('.item[data-ikey^="sit:"] button, .item[data-ikey^="sit:"] input'))) return;
+    if (tryFocus(box.querySelector('.u-check .summary-box'))) return;
+    tryFocus(box.querySelector('.u-check button, .u-predict .why'));
+  }
+  /** The verdict or progress to announce after an answer: read from what the page now shows. */
+  function announceAfter(key) {
+    const box = $('#paneLearn'), why = whyOf(key);
+    if (why && !/^sit:/.test(key || '')) { announce(why.textContent.trim()); return; }
+    const meta = box && box.querySelector('.u-check .lesson-meta'), done = box && box.querySelector('.u-check .summary-box');
+    announce(done && !meta ? done.textContent.trim().slice(0, 300) : meta ? `Answer recorded. ${meta.textContent.trim()}` : 'Answer recorded.');
+  }
+  const afterAnswer = (key) => { renderLearn(); focusAfter(key); announceAfter(key); };
+  function bindUnit(box) {
+    const u = TCU && TCU.unit(state.learn.unit);
+    if (!u) return;
+    box.querySelectorAll('[data-iopt]').forEach((b) => b.addEventListener('click', () => { if (answerItem(b.dataset.ikey, b.dataset.iopt)) afterAnswer(b.dataset.ikey); }));
+    box.querySelectorAll('[data-isubmit]').forEach((b) => b.addEventListener('click', () => { const inp = box.querySelector(`[data-inum="${b.dataset.isubmit}"]`); if (answerItem(b.dataset.isubmit, inp ? inp.value : '')) afterAnswer(b.dataset.isubmit); }));
+    box.querySelectorAll('[data-inum]').forEach((inp) => inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (answerItem(inp.dataset.inum, inp.value)) afterAnswer(inp.dataset.inum); } }));
+    box.querySelectorAll('[data-ucheck]').forEach((b) => b.addEventListener('click', () => {
+      const a = b.dataset.ucheck, kind = b.dataset.kind, now = Date.now();
+      if (a === 'start' || a === 'again') updateLearnV2((p) => TAS.startSitting(p, { unit: u.id, kind }, TCU, null, now, now % 4294967296).progress);
+      else if (a === 'leave') { const sid = openSittingOf(u, kind); if (sid) updateLearnV2((p) => TAS.abandonSitting(p, sid, now)); }
+      else if (a === 'skip') { updateLearnV2((p) => TAS.skip(p, u.id, now)); toast('Skipped: you can come back to it at any time', 'ok'); }
+      renderLearn();
+      focusAfter(null);
+      announce(a === 'start' || a === 'again' ? 'Check started: answer every question; the results come when all are answered.' : a === 'leave' ? 'Check left. You can start it again.' : 'Unit skipped.');
+    }));
+    box.querySelectorAll('[data-xopen]').forEach((b) => b.addEventListener('click', () => { const id = b.dataset.xopen, resumed = !!sandboxFor(id, {}); enterSandbox(id, {}); toast(resumed ? 'Experiment resumed' : 'Experiment opened: your project is not changed', 'ok'); renderLearn();
+      const first = $('#sandboxBar button'); if (first) first.focus(); announce('Experiment open on the canvas. Your project is not changed.'); }));
+    box.querySelectorAll('.experiment[data-xid]').forEach((ex) => {
+      const x = TCU.experiment(ex.dataset.xid), ui = learnUi(u.id).fx[x.id] = learnUi(u.id).fx[x.id] || {};
+      const set = (name, v) => { const inp = x.physics.inputs.find((i) => i.name === name), n = Number(v);
+        if (!Number.isFinite(n) || n < inp.min || n > inp.max) { toast(`${inp.label}: ${inp.min} to ${inp.max}`, 'warn'); renderLearn(); return; }
+        ui[name] = n; renderLearn(); const again = $(`#paneLearn [data-xid="${x.id}"] [data-xin="${name}"]`); if (again) again.focus(); };
+      ex.querySelectorAll('[data-xin]').forEach((r) => r.addEventListener('change', () => set(r.dataset.xin, r.value)));
+      ex.querySelectorAll('[data-xnum]').forEach((r) => r.addEventListener('change', () => set(r.dataset.xnum, r.value)));
+    });
+    bindTermLinks(box);
+  }
+  LEARN_VIEWS.unit = { render: unitView, bind: bindUnit, live: false };
+
+  /* --- glossary popovers and the glossary view (architecture §11.5) --- */
+  function closeTermPopover(returnFocus) {
+    const pop = $('#termPopover');
+    if (!pop) return;
+    const from = pop._from;
+    pop.remove();
+    if (from) { from.setAttribute('aria-expanded', 'false'); if (returnFocus) from.focus(); }
+  }
+  document.addEventListener('pointerdown', (e) => { const pop = $('#termPopover'); if (pop && !pop.contains(e.target) && e.target !== pop._from) closeTermPopover(false); });
+  /** The units the learner has reached (any status but not started): "met" for the glossary (§6.5, §6.7). */
+  const reachedUnits = () => new Set((TCU ? TCU.units() : []).filter((u) => unitStatusOf(u) !== 'not-started').map((u) => u.id));
+  function bindTermLinks(box) {
+    box.querySelectorAll('.term-link').forEach((b) => b.addEventListener('click', (e) => {
+      e.preventDefault();
+      const open = $('#termPopover');
+      if (open && open._from === b) { closeTermPopover(true); return; }
+      closeTermPopover(false);
+      const t = TCU && TCU.term(b.dataset.term);
+      if (!t) return;
+      const pop = document.createElement('div');
+      pop.id = 'termPopover'; pop.className = 'term-popover'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', t.term); pop.tabIndex = -1;
+      const taught = TCU.unit(t.introducedIn), taughtNote = taught && !reachedUnits().has(taught.id) ? `<p class="note">Taught in ${esc(taught.id)}: ${esc(taught.title)}.</p>` : '';
+      pop.innerHTML = `<p><b>${esc(t.term)}</b></p>${taughtNote}<p>${TGL ? termTokensHtml(TGL.parse(t.plain)) : esc(t.plain)}</p><details class="explain"><summary>Formally</summary><p>${TGL ? termTokensHtml(TGL.parse(t.formal)) : esc(t.formal)}</p></details>
+        <button type="button" class="btn sm" data-term-close>Close</button>`;
+      pop._from = b;
+      b.after(pop);
+      b.setAttribute('aria-expanded', 'true');
+      pop.querySelector('[data-term-close]').addEventListener('click', () => closeTermPopover(true));
+      pop.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); closeTermPopover(true); } });
+      // non-modal (review R3 of 2.8): it closes when the focus moves elsewhere, or on a click outside it
+      pop.addEventListener('focusout', (ev) => { if (ev.relatedTarget && !pop.contains(ev.relatedTarget) && ev.relatedTarget !== b) closeTermPopover(false); });
+      pop.focus();
+    }));
+  }
+  function glossaryView() {
+    if (!TGL) return learnHead('Glossary') + '<p class="panel-intro">glossary.js did not load.</p>';
+    const g = state.learn.glossary = state.learn.glossary || { q: '', met: false };
+    // "Terms I have met": TrussGlossary's own metIn filter over the units reached (review E4 of 2.8)
+    const res = TGL.search(g.q, Object.assign({ learnerVisible: !(SMOKE && courseDrafts) }, g.met ? { metIn: reachedUnits() } : {}));
+    let h = learnHead('Glossary', 'Every definition in the course, in one place') + '<div class="act-body">';
+    h += `<label class="row">Search <input type="search" class="txt" data-gsearch value="${esc(g.q)}" aria-label="Search the glossary"></label>
+      <label class="chk"><input type="checkbox" data-gmet ${g.met ? 'checked' : ''}> Terms I have met</label>
+      <p class="note" aria-live="polite">${res.length === 1 ? '1 term' : `${res.length} terms`}</p>`;
+    h += res.length ? `<dl class="terms">${res.map((t) => `<dt>${esc(t.term)}</dt><dd>${termTokensHtml(TGL.parse(t.plain))}</dd>`).join('')}</dl>` : '<p class="note">No term yet: definitions appear here as course units become available.</p>';
+    return h + '</div>';
+  }
+  function bindGlossary(box) {
+    const s = box.querySelector('[data-gsearch]');
+    if (s) s.addEventListener('input', () => { state.learn.glossary.q = s.value; renderLearn(); const again = $('#paneLearn [data-gsearch]'); if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); } });
+    const m = box.querySelector('[data-gmet]');
+    if (m) m.addEventListener('change', () => { state.learn.glossary.met = m.checked; renderLearn(); });
+    bindTermLinks(box);
+  }
+  LEARN_VIEWS.glossary = { render: glossaryView, bind: bindGlossary, live: false };
+
+  /* --- review (architecture §9.6): items for the concepts due, answered as review evidence --- */
+  function reviewView() {
+    if (!TAS || !state.learnProgressV2) return learnHead('Review') + '<p class="panel-intro">Learning progress is not available in this session.</p>';
+    const r = state.learn.review = state.learn.review || { set: TAS.reviewSet(state.learnProgressV2, TCU, Date.now(), null, { size: 5 }), seeds: {}, feedback: {} };
+    let h = learnHead('Review', r.set.length ? `${r.set.length} questions` : 'Nothing due') + '<div class="act-body">';
+    if (!r.set.length) return `${h}<p>Nothing is due for review now. Concepts you have demonstrated come back here after ${TAS.DEFAULT_CONFIG.reviewIntervalsDays.join(', ')} days.</p></div>`;
+    r.set.forEach((e, k) => { const it = TCU.item(e.item), seed = r.seeds[k] = r.seeds[k] !== undefined ? r.seeds[k] : (Date.now() + k) % 4294967296;
+      h += itemHtml(it, seed, `review:${k}`, { feedback: r.feedback[k], locked: !!r.feedback[k] }); });
+    return h + '</div>';
+  }
+  function bindReview(box) {
+    const r = state.learn.review;
+    const answer = (k, raw) => {
+      const e = r.set[k], it = TCU.item(e.item), seed = r.seeds[k], v = TAS.check(it, itemParams(it, seed), raw, null, contentCtx());
+      if (!v.valid) { toast(v.message || 'Give an answer', 'warn'); return; }
+      updateLearnV2((p) => TAS.recordAttempt(p, { item: it.id, sittingId: null, seed: it.generate ? seed : null, ok: v.ok, via: 'review', signature: v.signature, misconception: v.misconception }, TCU, null, Date.now()));
+      r.feedback[k] = verdictText(v, it);
+      afterAnswer(`review:${k}`);
+    };
+    box.querySelectorAll('[data-iopt]').forEach((b) => b.addEventListener('click', () => answer(Number(b.dataset.ikey.split(':')[1]), b.dataset.iopt)));
+    box.querySelectorAll('[data-isubmit]').forEach((b) => b.addEventListener('click', () => { const inp = box.querySelector(`[data-inum="${b.dataset.isubmit}"]`); answer(Number(b.dataset.isubmit.split(':')[1]), inp ? inp.value : ''); }));
+    box.querySelectorAll('[data-inum]').forEach((inp) => inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); answer(Number(inp.dataset.inum.split(':')[1]), inp.value); } }));
+  }
+  LEARN_VIEWS.review = { render: reviewView, bind: bindReview, enter: () => { state.learn.review = null; }, live: false };
+
+  /** The curriculum's structural experiments run in sandboxes like the activities (milestone 2.7): registered here from the registry. */
+  if (TCU && TCU.experiments) { // the registry is filled at load (content files); init() seals it later
+    TCU.experiments().filter((x) => x.kind === 'structural' && typeof x.build === 'function').forEach((x) => {
+      EXPERIMENTS[x.id] = { id: x.id, title: x.title, build: (params) => x.build(contentCtx(), params),
+        params: (x.params || []).map((d) => (Array.isArray(d.options) ? { id: d.name, label: d.label, values: d.options.slice(), default: d.default } : { id: d.name, label: d.label, min: d.min, max: d.max, step: d.step, default: d.default })) };
+    });
+  }
+
+  /** Moves the focus, in view, to `sel` in the Learn pane (a heading or a control), else to the heading of the view on screen. */
+  function focusLearn(sel, noScroll) {
+    const h = (sel && $('#paneLearn').querySelector(sel)) || $('#paneLearn .panel-head h2');
+    if (!h) return;
+    if (h.tabIndex < 0) h.tabIndex = -1;
+    h.focus({ preventScroll: !!noScroll });
+  }
   function renderLearn() {
     const box = $('#paneLearn');
     if (!box) return;
     const v = LEARN_VIEWS[state.learn.view] ? state.learn.view : 'home';
     if (v !== state.learn.view) state.learn.view = v;
-    box.innerHTML = v === 'home' ? learnHome() : LEARN_VIEWS[v].render();
-    bindLearn(box);
-    if (LEARN_VIEWS[v] && LEARN_VIEWS[v].bind) LEARN_VIEWS[v].bind(box);
+    const lost = keepFocus(box, () => {
+      box.innerHTML = v === 'home' ? learnHome() : LEARN_VIEWS[v].render();
+      bindLearn(box);
+      if (LEARN_VIEWS[v] && LEARN_VIEWS[v].bind) LEARN_VIEWS[v].bind(box);
+    });
+    if (lost) focusLearn(null, lost === 'pointer'); // the control used is gone (for example "Check my predictions"): continue from the heading, without scrolling a mouse user away
   }
   /** After an edit or a solve: refresh the Learn panel if it follows the model, unless the learner is typing in it. */
   function refreshLearnLive() {
@@ -4261,28 +5180,28 @@
     state.learn.view = v;
     const entering = LEARN_VIEWS[v];
     if (entering && entering.enter) entering.enter();
+    const box = $('#paneLearn'), inPane = !!box && box !== document.activeElement && box.contains(document.activeElement);
     renderLearn();
-    const box = $('#paneLearn');
+    if (inPane) focusLearn(); // a keyboard learner continues at the heading of the view just opened
     if (box) box.scrollTop = 0;
     requestRender();
   }
   function bindLearn(box) {
     box.querySelectorAll('[data-learn]').forEach((b) => b.addEventListener('click', () => openLearnView(b.dataset.learn)));
     box.querySelectorAll('[data-lesson]').forEach((b) => b.addEventListener('click', () => openLesson(b.dataset.lesson)));
+    box.querySelectorAll('[data-unit]').forEach((b) => b.addEventListener('click', () => openUnit(b.dataset.unit)));
     box.querySelectorAll('[data-example]').forEach((b) => b.addEventListener('click', () => {
       if (refuseViewOnlyExample()) return;
+      leaveSandbox(); // SP6
       pushUndo();
       loadModel(buildExample(b.dataset.example), `Opened the example: ${EXAMPLES.find((e) => e[0] === b.dataset.example)[1]}`);
       setWorkspace('analyze');
     }));
     box.querySelectorAll('[data-learn-act="empty"]').forEach((b) => b.addEventListener('click', () => {
-      if (refuseViewOnly()) return;
-      pushUndo();
-      state.learn.buildStarted = true;
-      loadModel(emptyModel(), 'New empty model: place three nodes');
-      state.view = { cx: 2, cy: 1.5, zoom: 60 };
-      updateZoomLabel();
-      setTool('node');
+      if (refuseViewOnly()) return; // building is editing (DEC-06)
+      const resumed = !!sandboxFor('learn-build', {});
+      enterSandbox('learn-build', {});
+      toast(resumed ? 'Experiment resumed' : 'New empty model: place three nodes', 'ok');
       renderLearn();
     }));
   }

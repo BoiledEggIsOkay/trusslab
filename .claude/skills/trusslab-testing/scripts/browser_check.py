@@ -8,7 +8,7 @@ Usage (from anywhere):
 It opens index.html?smoke and index.html?smoke=selftest as file:// pages in a throwaway Chrome profile
 (so no real browser data is read or written), waits for window.TrussLabSmokeResult, prints each verdict
 and any failures, and exits with 1 unless both verdicts are PASS. With --shots it also saves screenshots
-of the page at 1440 x 900, 1280 x 800, 1024 x 768 and 390 x 844 (phone, touch emulation).
+of the page at 1440 x 900, 1280 x 800, 1024 x 768, 820 x 1180 and 390 x 844 (phone, touch emulation).
 
 It talks to Chrome through the DevTools protocol over a small stdlib-only WebSocket client: no npm, no
 packages, nothing installed. Set CHROME to the browser binary if it is not in the default macOS place.
@@ -171,7 +171,7 @@ def main():
             ok = ok and res['verdict'] == 'PASS'
         if shots:
             os.makedirs(shots, exist_ok=True)
-            for w, h, mobile, scale in ((1440, 900, False, 1), (1280, 800, False, 1), (1024, 768, False, 1), (390, 844, True, 2)):
+            for w, h, mobile, scale in ((1440, 900, False, 1), (1280, 800, False, 1), (1024, 768, False, 1), (820, 1180, False, 1), (390, 844, True, 2)):
                 c.open(page, w, h, mobile, scale)
                 path = os.path.join(shots, f'trusslab-{w}x{h}.png')
                 c.shot(path)

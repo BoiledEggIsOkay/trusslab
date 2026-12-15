@@ -60,7 +60,7 @@
           { id: 'F1.o4', level: 3, concepts: ['squared-unit-conversion'], text: 'Convert squared and fourth-power units by applying the prefix factor to each power (1 mm² = 10⁻⁶ m², 1 mm⁴ = 10⁻¹² m⁴).' },
         ],
         misconceptions: ['mis.square-unit-linear-factor'],
-        experiments: ['F-X8'],
+        experiments: ['F-X8', 'F-X9'],
         sections: [
           { kind: 'situation', text: P + 'A steel bar is specified as 400 mm² in section. The solver works in square metres. How do the two numbers relate?' },
           { kind: 'predict', prompt: P + 'How many squares of 1 mm² fit in a square of 1 m²: 1,000 or 1,000,000?', item: 'F1.q1', revealAfter: 2 },
@@ -91,9 +91,9 @@
             reasonableness: P + 'The area in m² is a millionth of the number in mm², a much smaller number for the same area.' },
           { kind: 'practice', items: ['F1.q2', 'F1.q3'] },
           { kind: 'misconception', id: 'mis.square-unit-linear-factor' },
-          // The "TrussLab connection" step. It will open a one-bar sandbox (architecture §12.4) once sandboxes exist
-          // (milestone 2.7); the blueprint catalogue has no experiment id for it yet, so none is referenced here.
-          { kind: 'apply', text: P + 'TrussLab connection: the Inspector shows a section area in mm², while the solver uses m².' },
+          // The "TrussLab connection" step (architecture §12.4): a one-bar experiment sandbox, F-X9 (milestone 2.8; the
+          // next free id of domain F, since the blueprint catalogue had none for it).
+          { kind: 'apply', text: P + 'TrussLab connection: the Inspector shows a section area in mm², while the solver uses m².', experiment: 'F-X9' },
           { kind: 'connect', text: P + 'Next: scalars and vectors (F3). Units come back in stress (B2), section properties (B8) and density (D4).' },
           { kind: 'check', items: ['F1.q4', 'F1.q5', 'F1.q6', 'F1.q7'] },
         ],
@@ -119,6 +119,26 @@
         physics: { fn: 'units.areaScale', scene: 'areaScalingScene',
           inputs: [{ name: 'side', label: 'Side of the square', kind: 'length', min: 0.001, max: 1, step: 0.001, default: 0.02 }] },
         predict: 'F1.q1' },
+      // F1's "TrussLab connection" (architecture §12.4; milestone 2.8): one steel bar, pinned and on a roller, pulled
+      // by 10 kN, in an experiment sandbox. Its section area is a bounded parameter (SP11): the Inspector shows A in
+      // mm², the solver uses m², and the stress changes with A while the force does not. Prototype prose (milestone 3.1).
+      { id: 'F-X9', title: 'One bar in TrussLab', units: ['F1'], concepts: ['unit-prefixes', 'squared-unit-conversion'], basis: 'E', priority: 2, kind: 'structural', phone: 'view',
+        objective: P + 'See the same section area in mm² in the Inspector and in m² in the solver.',
+        observe: P + 'The Inspector shows A in mm²; the axial force stays 10 kN while the stress changes with A.',
+        conclusion: P + 'Units are part of every value: the solver works in SI base units, and the display converts.',
+        params: [{ name: 'areaMm2', label: 'Section area A (mm²)', kind: 'area', options: [100, 400, 1000], default: 400 }],
+        build: (ctx, params) => {
+          const TM = ctx.TM, m = TM.emptyModel('One steel bar');
+          const a = (params && params.areaMm2) || 400, g = m.groups[0];
+          g.A = a * ctx.TP.units.factor('mm^2', 'm^2');             // the solver's m², computed from the mm² shown
+          g.name = `Bar: A ${a} mm²`;
+          const n1 = TM.makeNode(0, 0), n2 = TM.makeNode(2, 0);
+          TM.setSupport(n1, 'pin'); TM.setSupport(n2, 'rollerX');
+          m.nodes.push(n1, n2);
+          m.members.push(TM.makeMember(n1, n2, g));
+          TM.setNodeLoad(m, n2, 10 * ctx.TP.units.factor('kN', 'N'), 0);
+          return m;
+        } },
     ],
 
     items: [

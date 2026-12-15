@@ -747,6 +747,9 @@ table.size-table td { text-align: right; padding: 5px 6px; border-bottom: 1px so
   }
   .panel.right { order: 4; }
   .panel.left { order: 5; }
+  /* milestone 2.8 (phone learning, DEC-06): in Learn, the course and unit pages come right after the canvas */
+  #app.ws-learn .panel.left { order: 4; }
+  #app.ws-learn .panel.right { order: 5; }
   .right-tabs { position: static; }
   .phone-note { display: block; margin: 0; padding: 8px var(--sp-3); background: var(--accent-2-soft); border-bottom: 1px solid var(--border); color: var(--text-1); font-size: var(--fs-caption); }
   .tooltip { display: none !important; }
@@ -757,4 +760,44 @@ table.size-table td { text-align: right; padding: 5px 6px; border-bottom: 1px so
 @media (pointer: coarse) {
   .btn, .seg button, input.num, input.txt, .select, select { min-height: 36px; }
   .tool { width: 44px; height: 44px; }
+}
+
+/* ---------- experiment sandbox bar (Phase 2 milestone 2.7; architecture §8.4) ----------
+   Shown under the context bar while an experiment is on screen: what is shown (the experiment, never the project),
+   its own load multiplier, Resumed, the bounded parameter controls (SP11) and the three actions. */
+.sandbox-bar {
+  display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) var(--sp-3); background: var(--surface-1);
+  border-bottom: 1px solid var(--border); border-left: 3px solid var(--accent-2);
+  font-size: var(--fs-body); color: var(--text-1);
+}
+.sandbox-bar[hidden] { display: none; }
+.sandbox-bar .sb-title { font-weight: 600; }
+.sandbox-bar .sb-note { color: var(--text-2); }
+.sandbox-bar .sb-resumed { color: var(--accent-2); }
+.sandbox-bar .sb-lf { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sandbox-bar .sb-params { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.sandbox-bar .sb-params label { display: inline-flex; gap: var(--sp-1); align-items: center; color: var(--text-2); }
+.sandbox-bar .sb-actions { display: flex; gap: var(--sp-2); margin-left: auto; }
+
+/* ---------- the Learn shell: course map, unit pages, glossary (Phase 2 milestone 2.8; architecture §11) ---------- */
+.course-map { padding: 0 var(--sp-4); }
+.course-domain { font-size: var(--fs-heading); margin: var(--sp-4) 0 var(--sp-2); }
+.next-for-you { margin: var(--sp-2) 0; }
+.unit-page .u-sec { margin: var(--sp-4) 0; }
+.unit-page .u-check { border-top: 1px solid var(--border); padding-top: var(--sp-4); }
+.unit-page .eq-card { background: var(--surface-2); border-radius: var(--radius-control); padding: var(--sp-2) var(--sp-3); margin: var(--sp-2) 0; }
+.unit-page .experiment { border-left: 3px solid var(--accent-2); padding: var(--sp-2) var(--sp-3); margin: var(--sp-2) 0; }
+.unit-page .scene { display: block; color: var(--text-2); margin: var(--sp-2) 0; }
+.unit-page .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+dl.terms dt { font-weight: 600; margin-top: var(--sp-2); }
+dl.terms dd { margin: 0 0 var(--sp-1); color: var(--text-2); }
+.term-link {
+  background: none; border: 0; padding: 0 1px; min-height: 24px; font: inherit; color: var(--accent-2);
+  text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer;
+}
+.term-link[aria-expanded="true"] { color: var(--text-1); }
+.term-popover {
+  display: block; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-overlay); padding: var(--sp-2) var(--sp-3); margin: var(--sp-2) 0; font-size: var(--fs-body);
 }

@@ -72,6 +72,8 @@
   <aside class="panel left" id="leftPanel" aria-label="Workspace">
     <!-- Learn: filled by script.js (section 18) -->
     <div class="ws-pane" id="paneLearn" data-pane="learn" hidden></div>
+    <!-- milestone 2.8: announcements of the Learn pane (verdicts, check progress), kept outside it so re-renders do not drop them -->
+    <div id="learnLive" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
     <!-- Analyze -->
     <div class="ws-pane" id="paneAnalyze" data-pane="analyze">
@@ -216,6 +218,8 @@
         </div>
       </div>
     </div>
+    <!-- Phase 2 milestone 2.7: shown while an experiment sandbox is on screen (architecture §8.4). Filled by script.js. -->
+    <div id="sandboxBar" class="sandbox-bar" role="region" aria-label="Experiment" hidden></div>
 
     <div class="workarea">
       <nav class="rail" aria-label="Drawing tools">

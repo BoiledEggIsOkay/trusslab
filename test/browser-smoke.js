@@ -248,9 +248,10 @@
     const r = T.curriculumReport();
     must('start-up sealed the curriculum registry (curriculum.js and the content files loaded)', r && r.sealed, 'no seal report');
     check('the seal report has no errors (SR)', r.errors.length === 0, r.errors.slice(0, 3).map((e) => e.message).join(' / '));
-    check('the registry holds 76 units in 8 domains', r.stats.units === 76 && r.stats.domains === 8, JSON.stringify(r.stats));
+    check('the registry holds the 76 curriculum units in 8 domains, plus the six legacy units L1–L6 (milestone 2.6)', r.stats.units === 82 && r.stats.legacyUnits === 6 && r.stats.domains === 8, JSON.stringify(r.stats));
+    check('its only warnings are the pending reserved concept ids of the legacy tags (milestone 2.6)', r.warnings.every((w) => w.code === 'legacy-concept-pending') && r.stats.reservedConcepts === 17, r.warnings.filter((w) => w.code !== 'legacy-concept-pending').slice(0, 3).map((w) => w.message).join(' / '));
     check('physics.js loaded, so the seal also resolved every physics experiment\'s function and scene (milestone 2.3)', r.stats.physicsChecked === true);
-    check('learners see no unit yet: every unit is a planned outline or a draft (SP8)', T.curriculumUnitIds({ learnerVisible: true }).length === 0, T.curriculumUnitIds({ learnerVisible: true }).join(','));
+    check('learners see only the active legacy units L1–L6: every curriculum unit is a planned outline or a draft (SP8)', T.curriculumUnitIds({ learnerVisible: true }).join() === 'L1,L2,L3,L4,L5,L6', T.curriculumUnitIds({ learnerVisible: true }).join(','));
     check('the prototype drafts O1, O2 and F1 are reachable through the explicit draft query', T.curriculumUnitIds({ statuses: ['draft'] }).join() === 'O1,O2,F1', T.curriculumUnitIds({ statuses: ['draft'] }).join());
     check('no prototype prose appears anywhere on the page', !/Prototype placeholder/.test(document.body.textContent));
   });
@@ -751,7 +752,8 @@
   scenario('Design: checks over every state, the reference-chord criterion, and a sizing proposal (undoable)', async () => {
     await loadExample('pratt'); // N1 (0, 0) pin, N7 (18, 0) roller, N4 (9, 0) mid-span; chords CHS 139.7×6.3, web CHS 88.9×5
     press('.ws-nav [data-ws="design"]'); await settle();
-    check('the checks state the verdict over every state: SF 2.44 at M9 is the lowest', /Every member has SF ≥ 1\.50 in every state/.test(text('#designTools')) && /SF 2\.44 at M9/.test(text('#designTools')));
+    // M8 and M9 are mirror images with exactly equal SF; rounding, which differs between browsers, decides which is named
+    check('the checks state the verdict over every state: SF 2.44 at M8 or M9 (an exact tie) is the lowest', /Every member has SF ≥ 1\.50 in every state/.test(text('#designTools')) && /SF 2\.44 at M[89]\b/.test(text('#designTools')));
     check('without a criterion, deflection is "not configured" (no universal limit is assumed)', /Not configured/.test(text('#designTools')) && !('design' in model()));
     setValue('#dfA', '0'); setValue('#dfB', '6');
     press($$('#designTools [data-dfnode]')[3]);
@@ -794,12 +796,461 @@
     check('the right answer is marked right', /✓ Right/.test(text('#paneLearn')));
     press('#paneLearn [data-lact="challenge"]'); await settle();
     check('the challenge is judged on the model: 62.5 MPa does not meet "at most 50 MPa"', /✕ every \|σ\| ≤ 50 MPa/.test(text('#paneLearn')) && !/Challenge met/.test(text('#paneLearn')));
-    press('#paneLearn [data-lact="complete"]'); await settle();
-    const stored = readStorage('trusslab.smoke-test.learn.v1');
-    check('marking it complete saves the progress under the smoke-test key, with the right answer recorded',
-      !!stored && JSON.parse(stored).completed.includes('stress') && JSON.parse(stored).exercises['quiz:stress:0'] === true && JSON.parse(stored).current === 'stability');
-    check('the lesson UI still writes version 1 only (until milestone 2.6): the version 2 smoke key stays empty', readStorage('trusslab.smoke-test.learn.v2') === null);
+    // Milestone 2.6: the lessons record to version 2 (the legacy units L1–L6); version 1 is no longer written.
+    // These assertions replace, on purpose, the 2.5 ones on the v1 smoke key (roadmap 2.6, affected files).
+    const v2 = () => { const t = readStorage('trusslab.smoke-test.learn.v2'); return t ? JSON.parse(t) : null; };
+    let p2 = v2();
+    const sit = p2 && p2.sittings['L4:legacy-check:1'];
+    check('the quiz answers are recorded in a legacy-check sitting of L4: the first answer (wrong) fills the slot, the retry is a later submission',
+      !!sit && sit.status === 'open' && sit.slots[0].answered === 'L4.q1' && sit.slots[0].ok === false
+      && p2.concepts['static-determinacy'].attempts.map((a) => `${a.via}:${a.ok}:${a.first}`).join() === 'legacy:false:true,legacy:true:false', JSON.stringify(sit));
+    check('... as practice evidence only: nothing demonstrated, the unit status unchanged', Object.keys(p2.concepts).every((c) => p2.concepts[c].demonstratedAt === null) && !p2.units.L4);
+    // Milestone 2.8: no self-declared completion any more (roadmap 2.8: the "Mark as complete" contract is changed on
+    // purpose); a lesson is complete only when its check is passed in one sitting (architecture §9.7).
+    check('there is no Mark as complete control any more', !$('#paneLearn [data-lact="complete"]') && !/Mark as complete/.test(text('#paneLearn')));
+    press('#paneLearn [data-quiz="1"][data-opt="0"]'); await settle();
+    press('#paneLearn [data-quiz="2"][data-opt="0"]'); await settle();
+    p2 = v2();
+    check('with the first answer wrong, the finished check does not complete the lesson', p2.sittings['L4:legacy-check:1'].status === 'completed' && p2.sittings['L4:legacy-check:1'].outcome.passed === false && !p2.units.L4,
+      JSON.stringify(p2.sittings['L4:legacy-check:1'] && p2.sittings['L4:legacy-check:1'].outcome));
+    check('the lesson UI no longer writes version 1: the v1 smoke key stays empty', readStorage('trusslab.smoke-test.learn.v1') === null);
+    press('#paneLearn [data-learn="home"]'); press('#paneLearn [data-lesson="dsm"]'); await settle();
+    press('#paneLearn [data-quiz="0"][data-opt="1"]'); await settle();
+    press('#paneLearn [data-quiz="1"][data-opt="1"]'); await settle();
+    p2 = v2();
+    check('lesson 6 with every question right the first time is complete (evidence-based), its covers introduced, nothing demonstrated', p2.units.L6 && p2.units.L6.status === 'complete'
+      && ['stiffness-assembly', 'boundary-conditions'].every((c) => p2.concepts[c] && p2.concepts[c].state !== 'not-started' && p2.concepts[c].demonstratedAt === null) && /✓ Complete: every question right/.test(text('#paneLearn')));
+    press('#paneLearn [data-learn="home"]'); press('#paneLearn [data-lesson="dsm"]'); await settle();
+    check('reopening a lesson starts its questions afresh: no earlier answer or feedback is shown, and the lesson stays complete',
+      $$('#paneLearn [data-quiz]').length > 0 && $$('#paneLearn [data-quiz]').every((b) => b.getAttribute('aria-pressed') === 'false' && !/right|wrong/.test(b.className)) && !$('#paneLearn .quiz .why') && /✓ Complete: every question right/.test(text('#paneLearn')));
+    await loadExample('pratt');
+    press('.ws-nav [data-ws="learn"]');
+    if ($('#paneLearn [data-learn="home"]')) press('#paneLearn [data-learn="home"]');
+    must('the home counts the completed lesson: 1 of 6 complete', /1 of 6 complete/.test(text('#paneLearn')));
+    press('#paneLearn [data-lesson="trusses"]'); await settle();
+    press('#paneLearn [data-lact="challenge"]'); await settle();
+    p2 = v2();
+    check('a passed challenge (lesson 1 on the Pratt truss) keeps its alias and records legacy practice evidence on its tags only',
+      /Challenge met/.test(text('#paneLearn')) && p2.aliases['challenge:stable-truss'] === true && !p2.units.L1 /* a challenge never completes a lesson (2.8) */
+      && p2.concepts['geometric-stability'].attempts.some((a) => a.via === 'legacy' && a.item === 'challenge:stable-truss') && !p2.concepts.triangulation);
     check('no user storage key was written', userKeysSnapshot() === userKeysBefore);
+    press('.ws-nav [data-ws="analyze"]');
+  });
+
+  /* ------------------------------------------------------------------ Phase 2 milestone 2.7: experiment sandboxes */
+  const toLearnHome = () => { press('.ws-nav [data-ws="learn"]'); if ($('#paneLearn [data-learn="home"]')) press('#paneLearn [data-learn="home"]'); };
+  const storedModel = () => { const raw = readStorage(T.storageKey); return raw ? JSON.stringify(JSON.parse(raw).model) : null; };
+  scenario('Sandbox isolation: an experiment never changes the project, its autosave, λ or history (I1, I3, I4, I9, I10, SP4)', async () => {
+    await loadExample('pratt');
+    T.saveNow();
+    const proj = JSON.stringify(T.projectModel()), histBefore = T.history().undo, before = T.capture();
+    const TL = window.TrussLab, tlKeys = Object.keys(TL).sort().join(), tlState = TL.state;
+    toLearnHome();
+    press('#paneLearn [data-lesson="supports"]'); await settle();
+    press('#paneLearn [data-lact="model"]'); await settle();
+    must('the lesson model opens as an experiment sandbox', T.context() === 'learn-lesson' && model().nodes.length === 3 && !el('#sandboxBar').hidden);
+    check('the bar says what is on screen and that the project is not changed', /Experiment: Lesson model\./.test(text('#sandboxBar')) && /Your project is not changed/.test(text('#sandboxBar')) && !/Resumed/.test(text('#sandboxBar')));
+    check('the project is untouched, with its own history (I3)', JSON.stringify(T.projectModel()) === proj && T.history().undo === 0);
+    check('window.TrussLab keeps its eight members and its state object while a sandbox is active (I9)', Object.keys(TL).sort().join() === tlKeys && TL.state === tlState && Object.keys(TL).length === 8 && TL.state.model.nodes.length === 3);
+    // edits act on the sandbox only
+    key('n'); await click(6, 3); key('v');
+    check('a node added in the experiment goes to the sandbox model and its history', model().nodes.length === 4 && T.history().undo === 1 && JSON.stringify(T.projectModel()) === proj);
+    // I10: a material name edited right after entering changes the visible context only
+    setValue('#materialsList .mat-card[data-mi="0"] [data-mf="name"]', 'Sandbox steel'); await settle();
+    check('a material renamed in the experiment renames the sandbox material only (I10)', model().materials[0].name === 'Sandbox steel' && T.projectModel().materials[0].name !== 'Sandbox steel');
+    // SP4: the experiment's own λ
+    setValue('#numLoadFactor', '2'); await settle();
+    check('λ set in the experiment is the experiment\'s own; the project keeps λ = 1 (SP4)', T.settings().loadFactor === 2 && T.projectSettings().loadFactor === 1 && /λ = 2/.test(text('#sandboxBar')));
+    T.saveNow();
+    check('autosave during the experiment writes exactly the project, with the project\'s λ (I1)', storedModel() === proj && savedSettings().loadFactor === 1);
+    // leave, with a drawing tool active in the experiment
+    key('n');
+    must('the node tool is active in the experiment', T.tool() === 'node');
+    press('#sandboxBar [data-sbact="leave"]'); await settle();
+    const after = T.capture();
+    const projectFields = ['model', 'view', 'undo', 'redo', 'importNotes', 'projectModel', 'activeGroup', 'editGroup', 'mechMode', 'selection', 'tool'];
+    check('"Back to my project": the project is on screen again and no project field differs from before (T.diff)', T.context() === 'project' && T.diff(before, after).filter((f) => projectFields.includes(f)).length === 0 && T.settings().loadFactor === 1 && T.history().undo === histBefore,
+      T.diff(before, after).join(','));
+    check('the tool is Select after the switch (I11) and the bar is hidden', T.tool() === 'select' && el('#sandboxBar').hidden);
+    setValue('#materialsList .mat-card[data-mi="0"] [data-mf="name"]', 'Project steel'); await settle();
+    check('a material renamed right after leaving renames the project material only (I10)', T.projectModel().materials[0].name === 'Project steel' && model().materials[0].name === 'Project steel');
+    // resume
+    toLearnHome(); press('#paneLearn [data-lesson="supports"]'); await settle();
+    must('the lesson offers to resume the parked experiment', /Resume the experiment/.test(text('#paneLearn')));
+    press('#paneLearn [data-lact="model"]'); await settle();
+    check('reopening the same experiment resumes it exactly as left, and says so (I12)', T.context() === 'learn-lesson' && model().nodes.length === 4 && model().materials[0].name === 'Sandbox steel' && T.settings().loadFactor === 2 && T.history().undo === 2 && /Resumed: your earlier changes/.test(text('#sandboxBar')));
+    check('... and the project kept its own renamed material', T.projectModel().materials[0].name === 'Project steel');
+    // I11: a typed but uncommitted value is committed to the context it was typed in
+    key('v'); await click(6, 3);
+    must('a sandbox node is selected', T.selection().nodes.length === 1);
+    // typed as a user types (insertText sets the field's edited flag), not committed: no change event yet
+    const xIn = el('#inspector [data-f="x"]'); xIn.focus(); xIn.select(); document.execCommand('insertText', false, '7');
+    must('the value is typed but not yet committed', xIn.value === '7' && !model().nodes.some((n) => n.x === 7));
+    press('#sandboxBar [data-sbact="leave"]'); await settle(); // a synthetic click does not move the focus: leaving must commit it
+    check('a value typed in a focused field is committed to the experiment, never to the project, when leaving (I11)', T.context() === 'project' && JSON.stringify(T.projectModel()).indexOf('"x":7') < 0 && T.tool() === 'select');
+    press('#paneLearn [data-lact="model"]'); await settle();
+    check('... the experiment holds the committed value', model().nodes.some((n) => n.x === 7));
+    // reset
+    press('#sandboxBar [data-sbact="reset"]'); await settle();
+    check('Reset rebuilds only this experiment: the lesson model again, empty history, λ back to the experiment\'s 1', model().nodes.length === 3 && T.history().undo === 0 && T.settings().loadFactor === 1 && T.projectModel().materials[0].name === 'Project steel');
+    press('#sandboxBar [data-sbact="leave"]'); await settle();
+    press('.ws-nav [data-ws="analyze"]');
+  });
+
+  scenario('Sandbox lifecycle: identity, Analyze, transfer and undo, global file actions, exports, phones, parameters, reload (I2, I5, I7, I12, I13, SP5, SP6, SP11)', async () => {
+    await loadExample('pratt');
+    const proj = JSON.stringify(T.projectModel());
+    toLearnHome();
+    press('#paneLearn [data-lesson="stress"]'); await settle(); press('#paneLearn [data-lact="model"]'); await settle();
+    const keyStress = T.sandboxKeys().find((k) => /stress/.test(k));
+    press('#sandboxBar [data-sbact="leave"]'); await settle(); // inside an A-frame experiment, an A-frame lesson would show its worked example right there
+    toLearnHome(); press('#paneLearn [data-lesson="dsm"]'); await settle(); press('#paneLearn [data-lact="model"]'); await settle();
+    check('the same experiment with other entry parameters is a separate sandbox (I12)', T.sandboxKeys().length >= 2 && T.sandboxKeys().some((k) => /dsm/.test(k)) && T.context() === 'learn-lesson' && keyStress);
+    // I7: Analyze and Design show the project
+    press('.ws-nav [data-ws="analyze"]'); await settle();
+    check('switching to Analyze parks the experiment and shows the project (I7)', T.context() === 'project' && JSON.stringify(model()) === proj && el('#sandboxBar').hidden);
+    press('.ws-nav [data-ws="learn"]'); await settle();
+    check('returning to Learn does not reinstall the experiment by itself', T.context() === 'project');
+    // exports are labelled (SP6)
+    press('#paneLearn [data-lact="model"]'); await settle();
+    check('exports of an experiment are named experiment-<id> and the report says so (SP6)', /^experiment-learn-lesson-/.test(T.exportBaseName()) && T.reportMeta().context === 'experiment learn-lesson');
+    // transfer: cancel, then accept
+    const realConfirm = window.confirm;
+    try {
+      window.confirm = () => false;
+      press('#sandboxBar [data-sbact="transfer"]'); await settle();
+      check('cancelling "Open in Analyze" changes nothing', T.context() === 'learn-lesson' && JSON.stringify(T.projectModel()) === proj);
+      window.confirm = () => true;
+      const undoBefore = (() => { press('#sandboxBar [data-sbact="leave"]'); return T.history().undo; })();
+      press('#paneLearn [data-lact="model"]'); await settle();
+      const sandboxModel = JSON.stringify(model());
+      press('#sandboxBar [data-sbact="transfer"]'); await settle();
+      check('"Open in Analyze" copies the experiment into the project as exactly one undo step, and shows Analyze (I3)', T.context() === 'project' && JSON.stringify(model()) === sandboxModel && T.history().undo === undoBefore + 1 && /Opened from the experiment/.test(text('#health')));
+      ctrl('z'); await settle();
+      check('Ctrl+Z brings the previous project back; the experiment is unchanged and still resumable', JSON.stringify(model()) === proj && T.sandboxKeys().length >= 2);
+    } finally { window.confirm = realConfirm; }
+    // global file actions leave the sandbox first (SP6)
+    toLearnHome(); press('#paneLearn [data-lesson="dsm"]'); await settle(); press('#paneLearn [data-lact="model"]'); await settle();
+    must('in the experiment again', T.context() === 'learn-lesson');
+    setValue('#selExample', 'warren'); await settle();
+    check('opening an example from the File menu leaves the experiment and loads the project (SP6, I2)', T.context() === 'project' && /^Warren/.test(model().title) && /^Warren/.test(T.projectModel().title));
+    ctrl('z'); await settle();
+    toLearnHome(); press('#paneLearn [data-lesson="dsm"]'); await settle(); press('#paneLearn [data-lact="model"]'); await settle();
+    const realConfirm2 = window.confirm;
+    try { window.confirm = () => true; press('#btnNew'); await settle(); } finally { window.confirm = realConfirm2; }
+    check('File ▸ New leaves the experiment and empties the project, undoably (SP6)', T.context() === 'project' && T.projectModel().nodes.length === 0);
+    ctrl('z'); await settle();
+    check('... and Ctrl+Z restores the project', JSON.stringify(model()) === proj);
+    // review E1 of 2.7: the Solver Explorer's example picker opens the example in the project, never inside an experiment
+    const stage = () => (/Stage (\d+) of/.exec(text('#paneLearn')) || [])[1];
+    toLearnHome(); press('#paneLearn [data-learn="explorer"]'); await settle(); press('#paneLearn [data-xstage="5"]'); await settle(); // the project's Explorer: stage 6
+    toLearnHome(); press('#paneLearn [data-lesson="dsm"]'); await settle(); press('#paneLearn [data-lact="model"]'); await settle();
+    const dsmKey = T.sandboxKeys().find((k) => /dsm/.test(k));
+    toLearnHome(); press('#paneLearn [data-learn="explorer"]'); await settle();
+    must('the Explorer offers its examples', !!$('#paneLearn [data-xexample]'));
+    const exKey = el('#paneLearn [data-xexample]').dataset.xexample;
+    press('#paneLearn [data-xexample]'); await settle();
+    check('the Explorer example picker leaves the experiment and opens the example in the project (SP6)', T.context() === 'project' && T.sandboxKeys().includes(dsmKey) && JSON.stringify(T.projectModel()) !== proj && T.projectModel().nodes.length > 0, exKey);
+    check('... at the first stage of the project\'s Explorer', stage() === '1', stage());
+    ctrl('z'); await settle();
+    check('... undoably', JSON.stringify(model()) === proj);
+    // phones (I5) and parameters (SP11)
+    T.openExperiment('smoke-bar', {}); await settle();
+    must('the smoke-test experiment is open with its declared parameter', T.context() === 'smoke-bar' && !!$('#sandboxBar [data-sbparam="length"]'));
+    check('the experiment starts with its own λ and target SF, never the project\'s (SP4)', T.settings().loadFactor === 2 && T.settings().targetSF === 2 && T.projectSettings().loadFactor === 1);
+    T.setViewOnlyForTest(true);
+    const nodesBefore = model().nodes.length;
+    key('n'); key('Delete');
+    check('on a phone, free editing is refused inside a sandbox as everywhere (I5)', T.tool() === 'select' && model().nodes.length === nodesBefore);
+    const keysBefore = T.sandboxKeys().length, x0 = model().nodes[1].x;
+    setValue('#sandboxBar [data-sbparam="length"]', '4'); await settle();
+    check('a declared, bounded parameter rebuilds the same sandbox, also on a phone (SP11, I12)', model().nodes[1].x - model().nodes[0].x === 4 && T.sandboxKeys().length === keysBefore && T.history().undo === 1);
+    check('an undeclared value is refused and changes nothing', T.setExperimentParam('length', 5) === false && model().nodes[1].x - model().nodes[0].x === 4);
+    const realConfirm3 = window.confirm;
+    try { window.confirm = () => true; press('#sandboxBar [data-sbact="transfer"]'); await settle(); } finally { window.confirm = realConfirm3; }
+    check('on a phone, "Open in Analyze" is refused: it would replace the project (DEC-06; review R2 of 2.7)', T.context() === 'smoke-bar' && JSON.stringify(T.projectModel()) === proj);
+    T.setViewOnlyForTest(null);
+    ctrl('z'); await settle();
+    check('the parameter change is one undoable step in the sandbox\'s own history', model().nodes[1].x === x0 && JSON.stringify(T.projectModel()) === proj);
+    check('... and undo restores the parameter with the model: the control shows the old value again (review R1 of 2.7)', el('#sandboxBar [data-sbparam="length"]').value === '2');
+    setValue('#sandboxBar [data-sbparam="length"]', '4'); await settle();
+    check('... so choosing the new value again rebuilds it again', model().nodes[1].x - model().nodes[0].x === 4);
+    ctrl('z'); await settle();
+    // I13: a reload discards every sandbox
+    press('#sandboxBar [data-sbact="leave"]'); await settle();
+    T.saveNow();
+    const r = T.simulateReload(); await settle();
+    check('after a reload no sandbox exists, and the project equals the stored project (I13, SP5)', r.sandboxes === 0 && T.sandboxKeys().length === 0 && T.context() === 'project' && JSON.stringify(T.projectModel()) === storedModel());
+    toLearnHome(); press('#paneLearn [data-lesson="stress"]'); await settle();
+    check('the lesson no longer offers to resume', !/Resume the experiment/.test(text('#paneLearn')));
+    press('#paneLearn [data-lact="model"]'); await settle();
+    check('opening the experiment again builds it fresh (not resumed)', T.context() === 'learn-lesson' && model().nodes.length === 3 && !/Resumed/.test(text('#sandboxBar')));
+    check('no storage key was written for sandboxes, and no user key was touched (I8)', userKeysSnapshot() === userKeysBefore && !Object.keys(localStorage).some((k) => /sandbox|experiment/i.test(k)));
+    press('#sandboxBar [data-sbact="leave"]'); await settle();
+    press('.ws-nav [data-ws="analyze"]');
+  });
+
+  /* ------------------------------------------------------------------ Phase 2 milestone 2.8: the Learn shell and the vertical slice */
+  const v2now = () => T.learnProgressV2().progress;
+  /** Answers every open slot of the sitting on screen; answer(item, params) gives { opt } or { num } (in the item's display unit). */
+  async function answerSitting(answer) {
+    for (let n = 0; n < 8; n++) {
+      const box = $('#paneLearn .item[data-ikey^="sit:"]');
+      if (!box) return;
+      const key = box.dataset.ikey, m = /^sit:(.+):(\d+)$/.exec(key), sl = v2now().sittings[m[1]].slots[+m[2]];
+      const it = TrussCurriculum.item(sl.item), params = it.generate ? TrussAssessment.generate(it, sl.seed) : {}, a = answer(it, params);
+      if (a.opt) press(`#paneLearn [data-ikey="${key}"][data-iopt="${a.opt}"]`);
+      else { el(`#paneLearn [data-inum="${key}"]`).value = String(a.num); press(`#paneLearn [data-isubmit="${key}"]`); }
+      await settle();
+    }
+  }
+  const SLICE_ANSWERS = (it, prm) => ({ 'F1.q4': { opt: 'b' }, 'F1.q5': { opt: 'b' }, 'F1.q6': { num: prm.forceKN * 1000 }, 'F1.q7': { num: prm.valueMm4 * 1e-12 } }[it.id] || { opt: 'a' });
+
+  scenario('Course map: only ready and active legacy units for learners; drafts in smoke mode only (VS8, SP8); skip', async () => {
+    toLearnHome();
+    must('the Learn home shows the course map', /Course/.test(text('#paneLearn')) && !!$('#paneLearn .course-map'));
+    check('in normal mode no planned or draft unit is listed: every domain says "Coming later"', !$('#paneLearn [data-unit]') && ($$('#paneLearn .course-map .note').filter((e) => /Coming later/.test(e.textContent)).length === 8));
+    check('the six lessons are still listed, with their completion count', /\d of 6 complete/.test(text('#paneLearn')) && $$('#paneLearn [data-lesson]').length >= 6);
+    check('a draft unit cannot be opened in normal use', T.openUnit('F1') === false && T.learnView() !== 'unit');
+    T.setCourseDrafts(true); await settle();
+    const ids = $$('#paneLearn [data-unit]').map((b) => b.dataset.unit).filter((x, i, a) => a.indexOf(x) === i);
+    check('with drafts admitted (smoke mode only), the map lists O1, O2 and F1 in order, each with its state (VS8)', ids.join() === 'O1,O2,F1' && /Not started/.test(text('#paneLearn .course-map')), ids.join());
+    check('"Next for you" offers the first unfinished lesson (active legacy units come first), as a lesson link', /Next for you: Lesson \d/.test(text('#paneLearn .course-map')) && !!$('#paneLearn .next-for-you [data-lesson]'));
+    press('#paneLearn [data-unit="O2"]'); await settle();
+    press('#paneLearn [data-ucheck="skip"]'); await settle();
+    toLearnHome();
+    check('skipping O2 shows it as Skipped, never as complete', /O2: Number sense[^]*?Skipped/.test(text('#paneLearn .course-map')) && v2now().units.O2.status === 'skipped');
+    T.setCourseDrafts(false); await settle();
+    check('turning the smoke-only draft option off hides the drafts again', !$('#paneLearn [data-unit]'));
+    press('.ws-nav [data-ws="analyze"]');
+  });
+
+  scenario('Glossary: term links open a dialog by keyboard, Esc closes it and returns the focus; the glossary view searches', async () => {
+    T.setCourseDrafts(true);
+    must('F1 opens (smoke access to a draft)', T.openUnit('F1', { allowDraft: true }) && T.learnView() === 'unit');
+    await settle();
+    const link = el('#paneLearn .term-link');
+    link.focus(); link.click(); await settle();
+    const pop = $('#termPopover');
+    check('a term link is a button that opens a dialog with the definition, and says it is expanded', !!pop && pop.getAttribute('role') === 'dialog' && link.getAttribute('aria-expanded') === 'true' && document.activeElement === pop);
+    pop.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle();
+    check('Esc closes it and the focus returns to the link', !$('#termPopover') && document.activeElement === link && link.getAttribute('aria-expanded') === 'false');
+    toLearnHome(); press('#paneLearn [data-learn="glossary"]'); await settle();
+    const q = el('#paneLearn [data-gsearch]'); q.value = 'quantity'; q.dispatchEvent(new Event('input', { bubbles: true })); await settle();
+    check('the glossary view finds the term and announces the count (aria-live)', /Quantity/.test(text('#paneLearn')) && /\d+ terms?/.test(text('#paneLearn [aria-live]')));
+    T.setCourseDrafts(false);
+    press('.ws-nav [data-ws="analyze"]');
+  });
+
+  scenario('Lesson 2\'s challenge still works when version 2 progress is unavailable: a Pratt prediction met in this page session counts', async () => {
+    // The progress key holds a record of a newer TrussLab (version 3), which is never parsed, merged into or written over:
+    // the page runs with no version 2 record, so the challenge can read only what was met in this page session.
+    const K = 'trusslab.smoke-test.learn.v2', kept = readStorage(K), session = readStorage(T.storageKey);
+    const newer = JSON.stringify({ format: 'trusslab-learn-progress', version: 3, units: {} });
+    const challenge = async () => { toLearnHome(); press('#paneLearn [data-lesson="axial"]'); await settle(); press('#paneLearn [data-lact="challenge"]'); await settle(); return text('#paneLearn'); };
+    try {
+      localStorage.setItem(K, newer);
+      T.simulateReload(); await settle();
+      must('version 2 progress is unavailable (a newer record is stored)', T.learnProgressV2().progress === null && T.learnProgressV2().newer === 3);
+      toLearnHome();
+      check('the Learn home says why nothing is recorded', /Your progress was saved by a newer TrussLab/.test(text('#paneLearn')));
+      const before = await challenge();
+      check('before the prediction the challenge is judged, and not met', /✕ all Pratt members predicted correctly/.test(before) && !/Challenge met/.test(before));
+      toLearnHome(); press('#paneLearn [data-learn="predict"]'); await settle();
+      press('#paneLearn [data-predict-ex="pratt"]'); await settle();
+      const reference = FEA.analyze(TrussModel.toAnalysisInput(TrussModel.buildExample('pratt'), { loadFactor: 1 }));
+      reference.members.forEach((m, k) => press(`#paneLearn [data-pchoice="${m.state}"][data-k="${k}"]`));
+      press('#paneLearn [data-pact="check"]'); await settle();
+      must('every Pratt member is predicted right', /21 of 21 right/.test(text('#paneLearn')), text('#paneLearn .score'));
+      press('#sandboxBar [data-sbact="leave"]'); await settle();
+      const after = await challenge();
+      check('after it, lesson 2\'s challenge is met from this page session', /✓ all Pratt members predicted correctly/.test(after) && /Challenge met/.test(after));
+      check('nothing was recorded: no version 2 record in memory, and the newer record is byte-for-byte unchanged', T.learnProgressV2().progress === null && readStorage(K) === newer);
+      T.simulateReload(); await settle();
+      check('a reload ends the page session: the challenge is not met any more', !/Challenge met/.test(await challenge()));
+    } finally {
+      if (T.context() !== 'project') press('#sandboxBar [data-sbact="leave"]');
+      if (kept === null) localStorage.removeItem(K); else localStorage.setItem(K, kept);
+      if (session === null) localStorage.removeItem(T.storageKey); else localStorage.setItem(T.storageKey, session);
+      T.simulateReload(); await applyTestSettings(); await settle();
+      press('.ws-nav [data-ws="analyze"]');
+    }
+    check('with the earlier record back, version 2 progress is available again', kept === null || JSON.stringify(T.learnProgressV2().progress) === kept);
+  });
+
+  scenario('Learn keeps the keyboard focus when its panel is rendered again, and announces verdicts', async () => {
+    const active = () => document.activeElement, use = (sel) => { el(sel).focus(); press(sel); };
+    const onHeading = () => !!active() && active().matches('#paneLearn .panel-head h2');
+    toLearnHome();
+    const row = $$('#paneLearn .activity-list [data-lesson="trusses"]').pop();
+    row.focus(); T.openExperiment('smoke-bar'); await settle();
+    check('a re-render of the Learn home keeps the focus on the same row, not on another button for the same lesson', active().matches('.activity-list [data-lesson="trusses"]'), active().outerHTML.slice(0, 90));
+    press('#sandboxBar [data-sbact="leave"]'); await settle();
+    use('#paneLearn [data-lesson="stability"]'); await settle();
+    check('opening a lesson moves the focus to its heading', onHeading() && /Lesson 5/.test(active().textContent), active().outerHTML.slice(0, 80));
+    use('#paneLearn [data-quiz="0"][data-opt="0"]'); await settle(); await sleep(60);
+    check('answering a lesson question keeps the focus on the answer and announces the verdict', active().matches('[data-quiz="0"][data-opt="0"]') && /Not quite/.test(text('#learnLive')), `${active().outerHTML.slice(0, 80)} / ${text('#learnLive')}`);
+    use('#paneLearn [data-lact="model"]'); await settle();
+    check('opening the lesson model moves the focus to the worked example', /Worked example/.test(active().textContent) && active().matches('#paneLearn h3'), active().outerHTML.slice(0, 80));
+    use('#sandboxBar [data-sbact="reset"]'); await settle();
+    check('Reset keeps the focus on Reset', active().matches('#sandboxBar [data-sbact="reset"]'));
+    use('#sandboxBar [data-sbact="leave"]'); await settle();
+    check('"Back to my project" returns the focus to the button that opened the experiment', active().matches('#paneLearn [data-lact="model"]'), active().outerHTML.slice(0, 80));
+    const seen = active().getBoundingClientRect();
+    check('... and it is in view', seen.top >= 0 && seen.bottom <= innerHeight, `${seen.top}, ${seen.bottom}`);
+    T.openExperiment('smoke-bar'); await settle();
+    el('#sandboxBar [data-sbparam="length"]').focus(); setValue('#sandboxBar [data-sbparam="length"]', '3'); await settle();
+    check('changing a parameter keeps the focus on it', active().matches('#sandboxBar [data-sbparam="length"]'));
+    press('#sandboxBar [data-sbact="leave"]'); await settle();
+    toLearnHome(); use('#paneLearn [data-learn="glossary"]'); await settle();
+    el('#paneLearn [data-gmet]').focus(); setChecked('#paneLearn [data-gmet]', true); await settle();
+    check('the "Terms I have met" box keeps the focus', active().matches('#paneLearn [data-gmet]'));
+    setChecked('#paneLearn [data-gmet]', false);
+    press('.ws-nav [data-ws="analyze"]');
+  });
+
+  scenario('Lesson 4\'s challenge can be met by the route its text describes: the lesson model, Open in Analyze, then Design, Sections', async () => {
+    const realConfirm = window.confirm;
+    await loadExample('pratt');
+    toLearnHome(); press('#paneLearn [data-lesson="stress"]'); await settle();
+    check('the practice and the challenge name Open in Analyze: the section editor is in Design, which always shows the project (I7)',
+      $$('#paneLearn p').filter((e) => /Open in Analyze[^]*Design, Sections/.test(e.textContent)).length === 2);
+    press('#paneLearn [data-lact="model"]'); await settle();
+    try { window.confirm = () => true; press('#sandboxBar [data-sbact="transfer"]'); await settle(); } finally { window.confirm = realConfirm; }
+    press('.ws-nav [data-ws="design"]'); await settle();
+    must('Design shows the A-frame, now the project', T.context() === 'project' && model().members.length === 2);
+    press('#groupsList .grp-row'); await settle();
+    setValue('#groupEditor [data-gf="shape"]', 'custom'); await settle();
+    setValue('#groupEditor [data-gf="A"]', '2000'); await settle();
+    must('the section area is 2000 mm²', Math.abs(model().sections[0].A - 2e-3) < 1e-12, String(model().sections[0].A));
+    press('.ws-nav [data-ws="learn"]'); await settle();
+    press('#paneLearn [data-lact="challenge"]'); await settle();
+    check('with A = 2000 mm² (σ = −31.25 MPa) the challenge is met', /Challenge met/.test(text('#paneLearn')), text('#paneLearn .msg-list'));
+    press('.ws-nav [data-ws="analyze"]');
+  });
+
+  scenario('An unreadable answer in a unit check is refused, never announced as recorded, and the typed text stays', async () => {
+    T.setCourseDrafts(true);
+    try {
+      must('F1 opens', T.openUnit('F1', { allowDraft: true })); await settle();
+      press('#paneLearn [data-ucheck="start"][data-kind="check"]'); await settle();
+      const box = $('#paneLearn [data-inum^="sit:"]');
+      must('the check has a numeric question', !!box);
+      const before = JSON.stringify(v2now());
+      box.focus(); box.value = 'abc'; key('Enter', box); await settle(); await sleep(60);
+      check('nothing is recorded, and nothing says so', JSON.stringify(v2now()) === before && !/Answer recorded/.test(text('#learnLive')) && text('#learnLive').length > 0, text('#learnLive'));
+      check('the field keeps the focus and the typed text', document.activeElement === box && box.isConnected && box.value === 'abc');
+      press('#paneLearn [data-ucheck="leave"]'); await settle();
+    } finally { T.setCourseDrafts(false); press('.ws-nav [data-ws="analyze"]'); }
+  });
+
+  scenario('Review: a numeric answer is submitted with Enter; with no question available the page says so', async () => {
+    const K = 'trusslab.smoke-test.learn.v2', kept = readStorage(K), session = readStorage(T.storageKey);
+    const DUE = { state: 'demonstrated', reinforce: false, runs: { fail: 0, ok: 0 }, introducedAt: 1, demonstratedAt: 1, demonstratedIn: 'F1:check:1', masteredAt: null, attempts: [], review: { step: 0, due: 2, lastReviewAt: 1 } };
+    const open = async (concepts) => {
+      const p = TrussLessons.emptyProgressV2(); concepts.forEach((c) => { p.concepts[c] = JSON.parse(JSON.stringify(DUE)); });
+      localStorage.setItem(K, JSON.stringify(p));
+      T.simulateReload(); await settle(); toLearnHome(); press('#paneLearn [data-learn="review"]'); await settle();
+    };
+    try {
+      await open(['no-such-concept']); // due, but this copy holds no question for it (content of another version)
+      check('with nothing to ask: the heading, the way back and the review intervals are shown', /Nothing due/.test(text('#paneLearn')) && /come back here after 1, /.test(text('#paneLearn')) && !/\$\{/.test(text('#paneLearn')) && !!$('#paneLearn [data-learn="home"]'), text('#paneLearn').slice(0, 120));
+      let box = null;
+      for (const c of ['si-units', 'squared-unit-conversion', 'unit-prefixes', 'quantity']) { if (!box) { await open([c]); box = $('#paneLearn [data-inum^="review:"]'); } }
+      must('a numeric review question is offered', !!box);
+      box.focus(); box.value = '5'; key('Enter', box); await settle();
+      check('Enter submits a numeric review answer', el('#paneLearn [data-inum^="review:"]').disabled && /Right|Not quite/.test(text('#paneLearn .item .why')));
+    } finally {
+      if (kept === null) localStorage.removeItem(K); else localStorage.setItem(K, kept);
+      if (session === null) localStorage.removeItem(T.storageKey); else localStorage.setItem(T.storageKey, session);
+      T.simulateReload(); await applyTestSettings(); await settle();
+      press('.ws-nav [data-ws="analyze"]');
+    }
+  });
+
+  async function sliceWalk(phone) {
+    await loadExample('pratt');
+    const proj = JSON.stringify(T.projectModel());
+    if (phone) T.setViewOnlyForTest(true);
+    T.setCourseDrafts(true);
+    // O1: the unit check
+    must('O1 opens', T.openUnit('O1', { allowDraft: true })); await settle();
+    press('#paneLearn [data-ucheck="start"][data-kind="check"]'); await settle();
+    check('the check shows no feedback while open', !/Right|Not quite/.test(text('#paneLearn .u-check')));
+    await answerSitting(SLICE_ANSWERS);
+    check('O1: the check passed, the concept demonstrated, the unit Complete (VS10)', /Demonstrated: The predict/.test(text('#paneLearn')) && /Unit status: Complete/.test(text('#paneLearn')) && v2now().units.O1.status === 'complete');
+    // O2: the placement check
+    T.openUnit('O2', { allowDraft: true }); await settle();
+    press('#paneLearn [data-ucheck="start"][data-kind="test-out"]'); await settle();
+    await answerSitting(SLICE_ANSWERS);
+    check('O2: the test-out passed and the unit is Tested out (VS10)', /Tested out/.test(text('#paneLearn')) && v2now().units.O2.status === 'tested-out');
+    // F1: prediction gate, F-X8, items, evidence, demonstrated, the one-bar sandbox
+    T.openUnit('F1', { allowDraft: true }); await settle();
+    if (!v2now().concepts['squared-unit-conversion'] || !v2now().concepts['squared-unit-conversion'].attempts.some((a) => a.via === 'prediction')) {
+      check('before the prediction, the Units lab shows no values (prediction gate, §11.4)', /Commit your prediction/.test(text('#paneLearn .u-explore')));
+      press('#paneLearn [data-ikey="predict:F1.q1"][data-iopt="thousand"]'); await settle();
+      check('the committed prediction is recorded as prediction evidence and the result is revealed, referring to it', /You predicted “1,000”/.test(text('#paneLearn')) && /Observed: “1,000,000”/.test(text('#paneLearn'))
+        && v2now().concepts['squared-unit-conversion'].attempts.some((a) => a.via === 'prediction' && a.item === 'F1.q1'));
+      await sleep(60);
+      check('the observed outcome is announced, and the focus is on it', /You predicted “1,000”/.test(text('#learnLive')) && !!document.activeElement.closest('.u-predict'), text('#learnLive'));
+    }
+    check('after the prediction, the Units lab shows the computed values', !/Commit your prediction/.test(text('#paneLearn .u-explore')) && /1 mm/.test(text('#paneLearn .u-explore')));
+    press('#paneLearn [data-ikey="practice:F1.q3"][data-iopt="b"]'); await settle(); await sleep(60);
+    check('after an answer the focus is on its feedback, and the verdict is announced in the live region (review R1 of 2.8)',
+      document.activeElement && document.activeElement.closest('.item[data-ikey="practice:F1.q3"]') && /Right/.test(text('#learnLive')), `${document.activeElement && document.activeElement.className} / ${text('#learnLive')}`);
+    check('a practice answer is judged and written under the v2 smoke key (VS6)', /✓ Right/.test(text('#paneLearn .u-practice')) && JSON.parse(readStorage('trusslab.smoke-test.learn.v2')).concepts['squared-unit-conversion'].attempts.some((a) => a.via === 'practice' && a.item === 'F1.q3'));
+    press('#paneLearn [data-ucheck="start"][data-kind="check"]'); await settle();
+    check('starting the check puts the focus on its first question', !!document.activeElement && !!document.activeElement.closest('.item[data-ikey^="sit:"]'));
+    await answerSitting(SLICE_ANSWERS);
+    check('F1: the check demonstrates its four concepts, with the review due in 1 day (VS7, VS10)', ['quantity', 'si-units', 'unit-prefixes', 'squared-unit-conversion'].every((c) => ['demonstrated', 'mastered'].includes(v2now().concepts[c].state))
+      && /Review in 1 day/.test(text('#paneLearn')) && v2now().units.F1.status === 'complete', text('#paneLearn .u-check').slice(0, 200));
+    press('#paneLearn [data-xopen="F-X9"]'); await settle();
+    check('"Open the experiment" opens the one-bar sandbox; the project is unchanged', T.context() === 'F-X9' && model().members.length === 1 && JSON.stringify(T.projectModel()) === proj);
+    setValue('#sandboxBar [data-sbparam="areaMm2"]', '1000'); await settle();
+    check('its section area is a bounded parameter, allowed on phones too (SP11)', Math.abs(model().sections[0].A - 1e-3) < 1e-12 && T.results().ok && Math.abs(T.results().members[0].force - 10000) < 1e-6);
+    if (phone) { key('n'); check('on a phone the bar cannot be edited freely (I5)', T.tool() === 'select' && model().nodes.length === 2); }
+    if (phone) { // roadmap 2.8: on a phone, a legacy unit is completed through its check alone
+      press('#sandboxBar [data-sbact="leave"]'); await settle();
+      toLearnHome(); press('#paneLearn [data-lesson="stability"]'); await settle();
+      [0, 1, 2].forEach((k) => press(`#paneLearn [data-quiz="${k}"][data-opt="1"]`)); await settle();
+      check('on a phone, lesson 5 is completed through its check alone (SP7, §9.7)', v2now().units.L5 && v2now().units.L5.status === 'complete');
+      T.openUnit('F1', { allowDraft: true }); await settle(); press('#paneLearn [data-xopen="F-X9"]'); await settle();
+    }
+    press('#sandboxBar [data-sbact="leave"]'); await settle();
+    check('back to the project: unchanged by the whole walk (VS10)', T.context() === 'project' && JSON.stringify(T.projectModel()) === proj);
+    // VS9: navigation and a re-read from storage
+    const states = JSON.stringify(v2now());
+    press('.ws-nav [data-ws="analyze"]'); await settle(); press('.ws-nav [data-ws="learn"]'); await settle();
+    const reread = TrussLessons.loadProgressV2(localStorage, 'trusslab.smoke-test.learn.v2', TrussCurriculum);
+    check('the states are unchanged after Learn → Analyze → Learn, and re-reading the v2 smoke key gives them back (VS9)', JSON.stringify(v2now()) === states && JSON.stringify(reread.progress) === states);
+    if (!phone) { // §8.4: a prediction committed before a reload stays committed and is not asked again
+      const before = v2now().concepts['squared-unit-conversion'].attempts.filter((a) => a.via === 'prediction').length;
+      T.saveNow(); T.simulateReload(); await settle(); T.setCourseDrafts(true);
+      T.openUnit('F1', { allowDraft: true }); await settle();
+      check('after a reload the stored prediction still opens the gate, and no second prediction is asked or recorded', !/Commit your prediction/.test(text('#paneLearn .u-explore'))
+        && /You predicted/.test(text('#paneLearn .u-predict')) && !$('#paneLearn .u-predict [data-iopt]:not([disabled])')
+        && v2now().concepts['squared-unit-conversion'].attempts.filter((a) => a.via === 'prediction').length === before);
+    }
+    if (phone) T.setViewOnlyForTest(null);
+    T.setCourseDrafts(false);
+    press('.ws-nav [data-ws="analyze"]');
+  }
+  const walk = async (phone) => { try { await sliceWalk(phone); } finally { T.setViewOnlyForTest(null); T.setCourseDrafts(false); if (T.context() !== 'project') press('#sandboxBar [data-sbact="leave"]'); } };
+  scenario('Vertical slice (VS10, normal mode): O1 → O2 test-out → F1 (prediction gate → F-X8 → items → evidence → demonstrated → the one-bar sandbox and back)', async () => { await walk(false); });
+  scenario('Vertical slice (VS10, phone mode): the same pathway on a phone, items and physics allowed, structures not editable', async () => { await walk(true); });
+
+  scenario('Guided and Technical show the same F1 content (VS4)', async () => {
+    T.setCourseDrafts(true);
+    T.openUnit('F1', { allowDraft: true }); await settle();
+    const snap = () => ({ p: $$('#paneLearn .unit-page p, #paneLearn .unit-page li, #paneLearn .unit-page dd').map((e) => e.textContent.trim()).sort().join('|'),
+      terms: $$('#paneLearn .term-link').map((b) => b.dataset.term).sort().join(), q: $$('#paneLearn .unit-page .v').map((e) => e.textContent).sort().join() });
+    const summary = () => $$('#paneLearn .u-explain summary').map((e) => e.textContent).join();
+    press('#btnGuided'); await settle(); const g = snap(), sumG = summary(), openG = $$('#paneLearn .u-explain details[open]').length;
+    press('#btnTechnical'); await settle(); const t = snap(), sumT = summary();
+    check('the same text (collapsed parts included), the same term links and the same values in both modes', g.p === t.p && g.terms === t.terms && g.q === t.q && g.p.length > 0);
+    check('... only which part is shown first differs: Guided collapses the formal statement, Technical the plain words', sumG === 'Formally' && sumT === 'In plain words' && openG === 0, `${sumG} / ${sumT} / ${openG}`);
+    press('#btnGuided');
+    T.setCourseDrafts(false);
     press('.ws-nav [data-ws="analyze"]');
   });
 

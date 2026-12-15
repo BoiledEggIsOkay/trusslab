@@ -42,9 +42,11 @@ const ids = (list) => list.map((r) => r.id);
  * it, only to show that an answer follows ctx rather than a typed number.
  */
 const TP = NODE ? require('../physics.js') : (load('fea-core.js'), load('physics.js'), globalThis.TrussPhysics);
+// TM too (architecture §3.4): the structural experiment F-X9 (milestone 2.8) builds its model with ctx.TM.
+const TM = NODE ? require('../model.js') : (load('model.js'), globalThis.TrussModel);
 function physicsCtx(scale) {
   const TPx = scale ? { units: { factor: (from, to) => TP.units.factor(from, to) * scale } } : TP;
-  return { TP: TPx, near: (a, b) => Math.abs(a - b) <= 0.01 * Math.abs(b) };
+  return { TP: TPx, TM, near: (a, b) => Math.abs(a - b) <= 0.01 * Math.abs(b) };
 }
 
 /** Deep copy of a pack that keeps its functions, so a test can change it without touching the shipped records. */
@@ -153,13 +155,93 @@ testCase('Visibility (SP8; the headless part of VS8)', () => {
   check('a unit set to ready becomes learner-visible in a registry (and its draft prerequisite is reported)', same(ids(r.reg.units({ learnerVisible: true })), ['F3']) && has(r.report, 'prerequisite-not-ready', 'F1'), codes(r.report));
 });
 
+/*
+ * Legacy units and reserved concept ids (milestone 2.6; maintainer decision 2026-12-13). A small hand-written legacy
+ * pack, independent of lessons.js, exercises each lint rule against copies of the shipped packs.
+ */
+function legacyPackFor(over) {
+  const pk = {
+    file: 'test-legacy.js',
+    units: [{ id: 'L1', order: 1, title: 'A lesson', status: 'ready', requires: [], recommends: [], teaches: [], uses: [], check: { items: ['L1.q1'] },
+      legacy: { lessonId: 'trusses', covers: ['tension'], coversWith: ['S4'], aliases: ['quiz:trusses:0', 'challenge:demo'], itemTags: { 'quiz:trusses:0': ['tension'], 'challenge:demo': ['tension'] } } }],
+    items: [{ id: 'L1.q1', type: 'choice', level: 1, concepts: ['tension'], prompt: ['A question?'], options: [{ id: 'a', text: 'Yes', correct: true }, { id: 'b', text: 'No', correct: false }] }],
+    reservedConcepts: [{ id: 'tension', firstTaughtIn: 'S4', status: 'pending' }],
+  };
+  if (over) over(pk, pk.units[0], pk.items[0]);
+  return pk;
+}
+function freshLegacy(mutatePacks, overLegacy) {
+  const reg = TC.create();
+  const copies = PACKS.map(clone), by = {};
+  copies.forEach((p) => { by[p.domain.id] = p; });
+  if (mutatePacks) mutatePacks(by);
+  copies.forEach((p) => reg.register(p));
+  const accepted = reg.registerLegacy(legacyPackFor(overLegacy));
+  return { reg, accepted, report: reg.validate() };
+}
+/** Registers a concept record for `id`, taught by unit `teacher`, named by an existing glossary term (ids only; test data). */
+function teachConcept(by, id, teacher) {
+  const p = by[teacher.charAt(0)];
+  unitIn(p, teacher).teaches = [id];
+  p.concepts.push({ id, title: id, introducedIn: teacher, terms: ['quantity'] });
+}
+const warns = (report, code, id) => report.warnings.filter((w) => w.code === code && (id === undefined || w.id === id));
+
+testCase('Legacy units and reserved concept ids (milestone 2.6)', () => {
+  let r = freshLegacy();
+  check('a legacy pack with reserved ids registers: the legacy unit, its item and the reserved id', r.accepted.accepted && r.reg.unit('L1').legacy.lessonId === 'trusses' && !!r.reg.item('L1.q1') && r.reg.reservedConcept('tension').firstTaughtIn === 'S4' && r.reg.reservedConcept('tension').registered === false);
+  check('a reserved id not yet created, referenced by an active legacy unit, is a pending warning, never an error', r.report.errors.length === 0 && warns(r.report, 'legacy-concept-pending', 'tension').length === 4, codes(r.report));
+  check('... each warning names the concept and the unit that will first teach it', warns(r.report, 'legacy-concept-pending', 'tension').every((w) => /pending: not yet taught/.test(w.message) && /S4/.test(w.message)));
+  check('... stats count the legacy unit, the reserved id and the pending one', r.report.stats.legacyUnits === 1 && r.report.stats.reservedConcepts === 1 && r.report.stats.pendingConcepts === 1);
+  check('the legacy unit is learner-visible while active (SP8), and teaches nothing', same(ids(r.reg.units({ learnerVisible: true })), ['L1']) && r.reg.unit('L1').teaches.length === 0);
+  r = freshLegacy(null, (pk, u) => { u.legacy.covers = ['tension', 'not-a-concept']; });
+  check('an unknown, unreserved concept id in a legacy reference is an error', has(r.report, 'unknown-ref', 'not-a-concept'), codes(r.report));
+  r = freshLegacy(null, (pk, u, it) => { u.legacy.itemTags['challenge:demo'] = ['made-up']; });
+  check('... in itemTags as well', has(r.report, 'unknown-ref', 'made-up'), codes(r.report));
+  r = freshLegacy((by) => { itemIn(by.F, 'F1.q2').concepts = ['tension']; });
+  check('ordinary content may not use a reserved id before its record exists: an F1 item tagged with it is an error', has(r.report, 'unknown-ref', 'tension'), codes(r.report));
+  r = freshLegacy((by) => { teachConcept(by, 'tension', 'S4'); });
+  check('once the batch registers the record under the same id in its designated unit, the references resolve: no pending warning, no error', r.report.errors.length === 0 && warns(r.report, 'legacy-concept-pending').length === 0 && r.reg.reservedConcept('tension').registered === true && r.report.stats.pendingConcepts === 0, codes(r.report));
+  r = freshLegacy((by) => { teachConcept(by, 'tension', 'S5'); });
+  check('a record introduced in another unit than the reserved one is an error (reserved-concept-teacher)', has(r.report, 'reserved-concept-teacher', 'tension'), codes(r.report));
+  r = freshLegacy(null, (pk) => { pk.reservedConcepts[0].firstTaughtIn = 'L1'; });
+  check('a reserved id must name a curriculum unit (not a legacy one) as firstTaughtIn', has(r.report, 'unknown-ref', 'L1'), codes(r.report));
+  // The retirement gate.
+  r = freshLegacy(null, (pk, u) => { u.status = 'retired'; u.supersededBy = ['S4']; });
+  check('retirement gate: a retired legacy unit with a pending concept is an error (legacy-retire-unresolved)', has(r.report, 'legacy-retire-unresolved', 'tension') && warns(r.report, 'legacy-concept-pending').length === 0, codes(r.report));
+  r = freshLegacy((by) => { teachConcept(by, 'tension', 'S4'); }, (pk, u) => { u.status = 'retired'; u.supersededBy = ['S4']; });
+  check('... with every concept registered but its coversWith unit S4 not ready, still an error', has(r.report, 'legacy-retire-unresolved', 'S4') && !has(r.report, 'legacy-retire-unresolved', 'tension'), codes(r.report));
+  r = freshLegacy((by) => { teachConcept(by, 'tension', 'S4'); unitIn(by.S, 'S4').status = 'ready'; }, (pk, u) => { u.status = 'retired'; u.supersededBy = ['S4']; });
+  check('... and with the concept registered and S4 ready, the gate passes (other errors of an unfinished S4 aside)', !has(r.report, 'legacy-retire-unresolved'), codes(r.report));
+  // Structure of the legacy record and items.
+  r = freshLegacy(null, (pk, u) => { u.legacy.aliases.push('challenge:untagged'); });
+  check('every alias is tagged (legacy-untagged)', has(r.report, 'legacy-untagged', 'challenge:untagged'), codes(r.report));
+  r = freshLegacy(null, (pk, u) => { u.legacy.aliases.push('not an alias'); u.legacy.itemTags['not an alias'] = ['tension']; });
+  check('an alias has the form quiz:<lesson>:<k>, predict:<example> or challenge:<id>', has(r.report, 'invalid-id', 'not an alias'), codes(r.report));
+  r = freshLegacy(null, (pk, u, it) => { it.concepts = ['tension', 'tension2']; pk.reservedConcepts.push({ id: 'tension2', firstTaughtIn: 'S4', status: 'pending' }); });
+  check('a legacy item\'s concepts must equal the tags of its alias (legacy-item-tags)', has(r.report, 'legacy-item-tags', 'L1.q1'), codes(r.report));
+  r = freshLegacy(null, (pk, u) => { u.teaches = ['tension']; });
+  check('a legacy unit teaches nothing', has(r.report, 'invalid-value', 'L1'), codes(r.report));
+  r = freshLegacy(null, (pk, u, it) => { it.options[1].correct = true; });
+  check('a legacy choice item has exactly one correct option', has(r.report, 'choice-correct', 'L1.q1'), codes(r.report));
+  r = freshLegacy(null, (pk) => { pk.units.push({ id: 'S99', title: 'not legacy' }); });
+  check('registerLegacy registers legacy units only', has(r.report, 'legacy-pack', 'S99') && !r.reg.unit('S99'), codes(r.report));
+  r = freshLegacy(null, (pk) => { pk.units.push(Object.assign(clone(pk.units[0]), { id: 'L2', order: 2, legacy: Object.assign(clone(pk.units[0].legacy), { lessonId: 'axial' }), check: undefined })); });
+  check('an alias owned by two legacy units is an error', has(r.report, 'duplicate-ref', 'quiz:trusses:0'), codes(r.report));
+  const sealedReg = TC.create();
+  sealedReg.seal();
+  let threw = false;
+  try { sealedReg.registerLegacy(legacyPackFor()); } catch (e) { threw = /sealed/.test(e.message); }
+  check('registerLegacy after sealing throws (misuse)', threw);
+});
+
 testCase('Queries', () => {
   check('domains() lists O F M S A B K D in teaching order', same(ids(TC.domains()), ['O', 'F', 'M', 'S', 'A', 'B', 'K', 'D']));
   check('domain(\'F\') names its file', TC.domain('F').file === 'content/physics-foundations.js' && TC.domain('X') === null);
   check('unit() returns the record, or null for an unknown id', TC.unit('F1').title === 'Physical quantities, SI units and prefixes' && TC.unit('Z9') === null);
   check('units({ domain }) lists a domain in order', same(ids(TC.units({ domain: 'O' })), ['O1', 'O2']) && TC.units({ domain: 'D' }).length === 14);
   check('concept() and conceptsTaughtBy()', TC.concept('squared-unit-conversion').introducedIn === 'F1' && same(ids(TC.conceptsTaughtBy('F1')), ['quantity', 'si-units', 'unit-prefixes', 'squared-unit-conversion']));
-  check('misconception(), experiment(), experiments()', TC.misconception('mis.square-unit-linear-factor').refutedIn === 'F1' && TC.experiment('F-X8').kind === 'physics' && same(ids(TC.experiments()), ['F-X8']));
+  check('misconception(), experiment(), experiments()', TC.misconception('mis.square-unit-linear-factor').refutedIn === 'F1' && TC.experiment('F-X8').kind === 'physics' && same(ids(TC.experiments()), ['F-X8', 'F-X9']) && TC.experiment('F-X9').kind === 'structural');
   check('item() and itemsFor({ unit })', TC.item('F1.q2').type === 'numeric' && same(ids(TC.itemsFor({ unit: 'F1' })), ['F1.q1', 'F1.q2', 'F1.q3', 'F1.q4', 'F1.q5', 'F1.q6', 'F1.q7']));
   check('itemsFor({ unit, concept }) filters by primary concept', same(ids(TC.itemsFor({ unit: 'F1', concept: 'squared-unit-conversion' })), ['F1.q1', 'F1.q2', 'F1.q3', 'F1.q7']));
   check('term(), terms(), equation(), symbols()', TC.term('prefix').introducedIn === 'F1' && TC.terms().length === 23 && TC.equation('eq.area-unit-conversion').introducedIn === 'F1' && TC.symbols().length === 19);

@@ -146,7 +146,7 @@
         ];
       },
       interactive: { activity: 'fbd', text: 'Open the free-body diagram of a support node: see the reaction balance the member forces.' },
-      practice: 'Change the right pin of the A-frame to a roller (Analyze, support tool S, Roller u_y = 0). The solver now reports a mechanism. Why? (Hint: what stops the two bars from spreading apart?)',
+      practice: 'Change the right pin of the A-frame to a roller (support tool S, Roller u_y = 0). The solver now reports a mechanism. Why? (Hint: what stops the two bars from spreading apart?)',
       check: [
         { q: 'How many restraints does a roller give?', options: ['0', '1', '2'], answer: 1, why: 'A roller fixes one direction: normal to the surface it rolls on. It leaves the joint free to move along that surface.' },
         { q: 'Why does a reaction occur?', options: ['Supports are always loaded', 'To keep a fixed degree of freedom from moving, the support must push or pull', 'Because of gravity only'], answer: 1, why: 'The reaction is the force the support needs to apply so that the restrained direction does not move.' },
@@ -188,7 +188,7 @@
         ];
       },
       interactive: { activity: 'inspector', text: 'In Analyze, select a member: the Inspector shows this calculation step by step for it.' },
-      practice: 'Double the area of the A-frame bars (Design, Sections). Predict first: what happens to N, σ and δ?',
+      practice: 'Double the area of the A-frame bars (Open in Analyze, then Design, Sections). Predict first: what happens to N, σ and δ?',
       check: [
         { q: 'You double the area A of every member of a statically determinate truss loaded only by nodal loads (no self-weight case). What happens to the member forces N?', options: ['They double', 'They halve', 'They stay the same'], answer: 2, why: 'In a statically determinate truss the forces follow from equilibrium with the loads alone, and the nodal loads do not change. The stresses halve, and so do the changes of length. With self-weight included this no longer holds: the self-weight grows with A, so the loads and the forces change too.' },
         { q: 'A 2 m steel bar (E = 200 GPa) is stretched by 1 mm. What is its strain?', options: ['0.0005', '0.002', '0.5'], answer: 0, why: 'ε = δ/L = 0.001 m / 2 m = 0.0005.' },
@@ -199,7 +199,7 @@
         ['A bigger section always lowers the forces.', 'In a statically determinate truss forces depend only on geometry and loads; a bigger section lowers the stress, not the force, as long as the loads stay the same. Self-weight is an exception: it grows with the section, and so do the forces it causes. In an indeterminate truss stiffer members attract more force.'],
         ['Stress and force are the same thing.', 'Stress is force per area. Two members with the same force can have very different stresses.'],
       ],
-      challenge: { id: 'stress-limit', text: 'Change the section of the A-frame bars (Design, Sections) so that the stress in every bar is at most 50 MPa, keeping the 100 kN load.',
+      challenge: { id: 'stress-limit', text: 'Change the section of the A-frame bars (Open in Analyze, then Design, Sections) so that the stress in every bar is at most 50 MPa, keeping the 100 kN load.',
         criteria: [{ id: 'aframe', label: 'the A-frame (3 nodes, 2 members)', test: (m) => m.nodes.length === 3 && m.members.length === 2 }, { id: 'stable', label: 'stable', test: (m, r) => !!(r && r.ok) },
           { id: 'sigma', label: 'every |σ| ≤ 50 MPa', test: (m, r) => !!(r && r.ok && r.members.every((x) => Math.abs(x.stress) <= 50e6 * (1 + 1e-12))) },
           { id: 'load', label: 'still loaded with 100 kN', test: (m) => Math.abs(m.nodes.reduce((t, n) => t + Math.hypot(TM.nodeLoad(m, n).fx, TM.nodeLoad(m, n).fy), 0) - 100e3) < 1e-6 }] },
@@ -662,6 +662,23 @@
   }
 
   /**
+   * The self-declared completion of a legacy unit (architecture §9.7, §10.4): the unit becomes 'completed-v1' if it has
+   * no status, 'not-started' or 'in-progress'; 'complete', 'tested-out', 'skipped', 'retired' and 'completed-v1' are
+   * never replaced, so an evidence-based status is never downgraded. If the unit is then complete or completed-v1, its
+   * legacy.covers concepts become introduced (TrussAssessment.recordIntroduced). Nothing else: no evidence, no attempt.
+   * `p` is an owned copy; the new record is returned. Shared by the v1 merge and recordCompletedV1.
+   */
+  function applyCompletedV1(p, u, now) {
+    const before = isObj(p.units[u.id]) ? p.units[u.id].status : undefined;
+    if (before === undefined || before === 'not-started' || before === 'in-progress') {
+      p.units[u.id] = Object.assign(isObj(p.units[u.id]) ? p.units[u.id] : {}, { status: 'completed-v1', since: now });
+    }
+    const after = p.units[u.id].status;
+    const covers = asArr(u.legacy.covers).filter(isStr);
+    return (after === 'complete' || after === 'completed-v1') && covers.length ? TA().recordIntroduced(p, covers, now) : p;
+  }
+
+  /**
    * Adds to version 2 progress the version 1 facts it has not yet absorbed (architecture §10.4). Pure: storage is not
    * touched, and neither input is changed. Each fact is absorbed only when the curriculum holds the legacy unit that
    * owns it (L1–L6 with their `legacy` record, registered in milestone 2.6, SP3); until then it stays pending and is
@@ -705,13 +722,7 @@
       if (done('completed', lesson)) return;
       const u = owner((x) => x.legacy.lessonId === lesson);
       if (!u) { pending.completed.push(lesson); return; }
-      const before = isObj(p.units[u.id]) ? p.units[u.id].status : undefined;
-      if (before === undefined || before === 'not-started' || before === 'in-progress') {
-        p.units[u.id] = Object.assign(isObj(p.units[u.id]) ? p.units[u.id] : {}, { status: 'completed-v1', since: now });
-      }
-      const after = p.units[u.id].status;
-      const covers = asArr(u.legacy.covers).filter(isStr);
-      if ((after === 'complete' || after === 'completed-v1') && covers.length) p = T.recordIntroduced(p, covers, now);
+      p = applyCompletedV1(p, u, now);
       mark('completed', lesson);
     });
     Object.keys(v1.exercises).forEach((id) => {
@@ -757,6 +768,145 @@
     return out;
   }
 
+  /* =====================================================================
+   * Legacy units L1–L6 (Phase 2 milestone 2.6; SP3; architecture §4.2, §9.4, §9.7; blueprint §11.7)
+   *
+   * The six lessons stay unchanged in LESSONS. Each gets a legacy record in TrussCurriculum that points at it:
+   *   - lessonId, and coversWith (the curriculum units that replace it, blueprint §11.7; retirement: L1–L3 at 3.6,
+   *     L4 at 3.7, L5 at 3.8, L6 at 5.2);
+   *   - covers: the concepts of the lesson's content. Used only to mark them introduced when the lesson is complete or
+   *     self-declared complete; never to attribute evidence;
+   *   - aliases: the v1 exercise and challenge ids the lesson owns, kept forever (predict:pratt satisfies lesson 2);
+   *   - itemTags: per alias, the concepts the question, prediction or challenge actually tests (reviewed in 2.6). A
+   *     legacy attempt is recorded on these concepts only.
+   * Each quiz question k of a lesson is registered as the choice item L<n>.q<k+1> (it is the v1 exercise
+   * quiz:<lessonId>:<k>), built from the lesson itself, so its text is never copied; a lesson's check is all of them.
+   *
+   * Reserved concept ids (maintainer decision, 2026-12-13; a narrow exception to E4). No structural concept record
+   * exists before Phase 3, so the tags use the ids below, each reserved for the unit that will first teach it. Ids
+   * only: no concept record, glossary term or text is written here. The registry accepts them in legacy references
+   * only, as pending (a warning), until the content batch of that unit adds the record under the same id; stored
+   * evidence then resolves with no migration. A legacy unit cannot be retired while any id it uses is pending.
+   * ===================================================================== */
+  const RESERVED_CONCEPTS = Object.freeze([
+    ['triangulation', 'S6', 'a triangle of pin-jointed members cannot change shape'],
+    ['geometric-stability', 'S6', 'stable arrangement versus mechanism (members and restraints)'],
+    ['ideal-truss-assumptions', 'S7', 'pin joints, loads at the nodes, members in axial force only'],
+    ['axial-force', 'S4', 'the force along a member'],
+    ['tension', 'S4', 'a member pulled: positive N'],
+    ['compression', 'S4', 'a member pushed: negative N'],
+    ['support-restraint', 'S3', 'what each support type prevents'],
+    ['support-reaction', 'A2', 'the forces supports apply'],
+    ['static-determinacy', 'A3', 'the count m + r − 2j; forces from equilibrium alone'],
+    ['zero-force-member', 'A5', 'the joint rules for members that carry nothing'],
+    ['stress', 'B2', 'σ = N/A'],
+    ['strain', 'B3', 'ε = δ/L'],
+    ['hookes-law', 'B4', 'σ = E·ε'],
+    ['axial-stiffness', 'B5', 'EA/L and the change of length'],
+    ['buckling', 'B9', 'Euler buckling of a pin-ended member'],
+    ['stiffness-assembly', 'K5', 'element contributions added into K'],
+    ['boundary-conditions', 'K6', 'supports remove rigid-body motion; K_ff'],
+  ].map(([id, firstTaughtIn, note]) => Object.freeze({ id, firstTaughtIn, status: 'pending', note })));
+  /**
+   * The legacy records (blueprint §11.7), one per lesson in order. `quiz` gives, per question k, its level (blueprint
+   * §9.3: 1 recognition, 2 single-step) and the concepts it tests; `extra` the reviewed tags of the predictions and
+   * challenges the lesson owns. Questions that merely mention a concept are not tagged with it.
+   */
+  const LEGACY = Object.freeze([
+    { id: 'L1', lessonId: 'trusses', coversWith: ['S6', 'S7', 'A3'], covers: ['triangulation', 'geometric-stability', 'ideal-truss-assumptions', 'static-determinacy'],
+      quiz: [[1, ['triangulation']], [1, ['ideal-truss-assumptions']], [2, ['static-determinacy']]],
+      // stable-truss: any stable, loaded model of 3+ members passes, triangulated or not, so it tests stability only
+      // (review E2 of 2.6; architecture §10.4: only what the criteria test). three-restraints and fix-mechanism, whose
+      // criteria force a triangle to be completed, are also tagged triangulation.
+      extra: { 'challenge:stable-truss': ['geometric-stability'] } },
+    { id: 'L2', lessonId: 'axial', coversWith: ['S4', 'A5'], covers: ['axial-force', 'tension', 'compression', 'zero-force-member'],
+      quiz: [[1, ['compression']], [2, ['zero-force-member']], [1, ['zero-force-member']]],
+      extra: { 'predict:pratt': ['tension', 'compression'], 'challenge:predict-all': ['tension', 'compression'] } },
+    { id: 'L3', lessonId: 'supports', coversWith: ['S3', 'A2'], covers: ['support-restraint', 'support-reaction'],
+      quiz: [[1, ['support-restraint']], [1, ['support-reaction']], [2, ['support-restraint', 'geometric-stability']]],
+      extra: { 'challenge:three-restraints': ['support-restraint', 'geometric-stability', 'triangulation'] } },
+    { id: 'L4', lessonId: 'stress', coversWith: ['B2', 'B3', 'B4', 'B5'], covers: ['stress', 'strain', 'hookes-law', 'axial-stiffness'],
+      quiz: [[2, ['static-determinacy']], [2, ['strain']], [2, ['hookes-law']]],
+      extra: { 'challenge:stress-limit': ['stress'] } },
+    { id: 'L5', lessonId: 'stability', coversWith: ['S6', 'B9'], /* K8 deepens it later: coverage, not a retirement condition (blueprint §11.7) */ covers: ['geometric-stability', 'buckling'],
+      quiz: [[2, ['buckling']], [1, ['geometric-stability']], [1, ['buckling']]],
+      extra: { 'challenge:fix-mechanism': ['geometric-stability', 'triangulation'] } },
+    { id: 'L6', lessonId: 'dsm', coversWith: ['K2', 'K3', 'K4', 'K5', 'K6'], covers: ['stiffness-assembly', 'boundary-conditions'],
+      quiz: [[1, ['boundary-conditions']], [1, ['stiffness-assembly']]],
+      extra: {} },
+  ]);
+  const OPTION_IDS = ['a', 'b', 'c', 'd', 'e', 'f'];
+  /** The item id of question k (0-based) of a lesson: L<n>.q<k+1>. */
+  const legacyItemId = (lessonId, k) => { const d = LEGACY.find((x) => x.lessonId === lessonId); return d ? `${d.id}.q${k + 1}` : null; };
+  /** The id of option j of a legacy question (`a`, `b`, …), and back. */
+  const legacyOptionId = (j) => OPTION_IDS[j];
+  /** The legacy units, their quiz items and the reserved concept ids, as registerLegacy() takes them. Fresh objects. */
+  function legacyPack() {
+    const units = [], items = [];
+    LEGACY.forEach((d, n) => {
+      const l = LESSONS.find((x) => x.id === d.lessonId);
+      const itemTags = {}, aliases = [];
+      l.check.forEach((q, k) => { const a = `quiz:${l.id}:${k}`; aliases.push(a); itemTags[a] = d.quiz[k][1].slice(); });
+      Object.keys(d.extra).forEach((a) => { aliases.push(a); itemTags[a] = d.extra[a].slice(); });
+      const ids = l.check.map((q, k) => `${d.id}.q${k + 1}`);
+      units.push({ id: d.id, order: n + 1, title: l.title, status: 'ready', requires: [], recommends: [], teaches: [], uses: [],
+        check: { items: ids }, legacy: { lessonId: l.id, covers: d.covers.slice(), coversWith: d.coversWith.slice(), aliases, itemTags } });
+      l.check.forEach((q, k) => items.push({
+        id: ids[k], type: 'choice', level: d.quiz[k][0], concepts: d.quiz[k][1].slice(), prompt: [q.q],
+        options: q.options.map((o, j) => ({ id: OPTION_IDS[j], text: o, correct: j === q.answer })),
+        feedback: { correct: q.why, incorrect: q.why },
+      }));
+    });
+    return { file: 'lessons.js', units, items, reservedConcepts: RESERVED_CONCEPTS.map((r) => Object.assign({}, r)) };
+  }
+  /** Registers L1–L6 in a TrussCurriculum registry that is not sealed yet (architecture §3.2 step 4). Returns its result. */
+  function registerLegacyUnits(curriculum) {
+    if (!curriculum || typeof curriculum.registerLegacy !== 'function') throw new TypeError('curriculum must be a TrussCurriculum registry with registerLegacy (milestone 2.6).');
+    return curriculum.registerLegacy(legacyPack());
+  }
+  /** The registered legacy unit of a lesson, or null. */
+  function legacyUnitOf(curriculum, lessonId) {
+    return curriculum.units().find((u) => isObj(u) && isObj(u.legacy) && u.legacy.lessonId === lessonId) || null;
+  }
+
+  /**
+   * Mark as complete on a legacy lesson (milestone 2.6, until 2.8 removes the button; architecture §9.7): records the
+   * self-declared status 'completed-v1' with the same precedence as the v1 merge, and marks the covers concepts
+   * introduced. It never records 'complete', an attempt or any evidence. Pure: returns a new record.
+   */
+  function recordCompletedV1(progressV2, unitId, curriculum, now) {
+    if (!isNum(now)) throw new TypeError(`now must be a time in epoch milliseconds (got ${String(now)}).`);
+    const u = curriculum && typeof curriculum.unit === 'function' ? curriculum.unit(unitId) : null;
+    if (!u || !isObj(u.legacy)) throw new RangeError(`${String(unitId)} is not a registered legacy unit.`);
+    const n = normaliseProgressV2(progressV2, curriculum);
+    if (!n.progress) throw new TypeError(n.newer ? `version ${n.newer} progress is newer than this TrussLab.` : `progressV2 must be a version 2 progress record (${n.error}).`);
+    return applyCompletedV1(n.progress, u, now);
+  }
+
+  /**
+   * A v2-era prediction or challenge of a legacy lesson (predict:<example>, challenge:<id>; architecture §9.4.4 row
+   * legacy): the first time it is met, the alias is kept in `aliases` and `legacy` practice evidence is recorded on
+   * its tagged concepts, through TrussAssessment.recordLegacyFact. Met again, or not owned by a registered legacy unit:
+   * nothing changes. Quiz answers are not recorded here: they go through a legacy-check sitting. Pure; returns
+   * { progress, recorded }.
+   */
+  function recordLegacyAlias(progressV2, alias, curriculum, now) {
+    if (!isNum(now)) throw new TypeError(`now must be a time in epoch milliseconds (got ${String(now)}).`);
+    if (!/^(predict|challenge):[a-z0-9-]+$/.test(String(alias))) throw new RangeError(`only prediction and challenge aliases are recorded this way, not ${String(alias)}.`);
+    const n = normaliseProgressV2(progressV2, curriculum);
+    if (!n.progress) throw new TypeError(n.newer ? `version ${n.newer} progress is newer than this TrussLab.` : `progressV2 must be a version 2 progress record (${n.error}).`);
+    let p = n.progress;
+    const u = curriculum.units().find((x) => isObj(x) && isObj(x.legacy) && asArr(x.legacy.aliases).indexOf(alias) >= 0);
+    if (!u || p.aliases[alias] === true) return { progress: p, recorded: false };
+    p.aliases[alias] = true;
+    const tags = isObj(u.legacy.itemTags) && Array.isArray(u.legacy.itemTags[alias]) ? u.legacy.itemTags[alias].filter(isStr) : [];
+    if (tags.length) p = TA().recordLegacyFact(p, { item: alias, concepts: tags }, curriculum, null, now);
+    return { progress: p, recorded: true };
+  }
+
+  // Architecture §3.2 step 4: register L1–L6 when the page's registry exists and is still open.
+  if (G.TrussCurriculum && typeof G.TrussCurriculum.registerLegacy === 'function' && !G.TrussCurriculum.isSealed()) registerLegacyUnits(G.TrussCurriculum);
+
   return Object.freeze({
     LESSONS, lesson: (id) => LESSONS.find((l) => l.id === id) || null,
     evaluateChallenge, checkAnswer,
@@ -764,5 +914,7 @@
     // version 2 (Phase 2 milestone 2.5)
     PROGRESS_V2_KEYS, PROGRESS_V2_MAX_BYTES, progressV2BackupKeys,
     emptyProgressV2, normaliseProgressV2, loadProgressV2, saveProgressV2, mergeV1, openProgressV2,
+    // legacy units L1–L6 (Phase 2 milestone 2.6)
+    RESERVED_CONCEPTS, legacyPack, registerLegacyUnits, legacyUnitOf, legacyItemId, legacyOptionId, recordCompletedV1, recordLegacyAlias,
   });
 });

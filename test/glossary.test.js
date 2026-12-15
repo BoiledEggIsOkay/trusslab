@@ -56,7 +56,9 @@ const has = (report, code, id) => report.errors.some((e) => e.code === code && (
 const codes = (report) => report.errors.map((e) => `${e.code}:${e.id}`).join(' | ') || 'no errors';
 // The content-function ctx with the real TrussPhysics (milestone 2.3 replaced the stub of units.factor).
 const TP = NODE ? require('../physics.js') : (load('fea-core.js'), load('physics.js'), globalThis.TrussPhysics);
-const physicsCtx = () => ({ TP, near: (a, b) => Math.abs(a - b) <= 0.01 * Math.abs(b) });
+// TM too (architecture §3.4): the structural experiment F-X9 (milestone 2.8) builds its model with ctx.TM.
+const TM = NODE ? require('../model.js') : (load('model.js'), globalThis.TrussModel);
+const physicsCtx = () => ({ TP, TM, near: (a, b) => Math.abs(a - b) <= 0.01 * Math.abs(b) });
 
 const REPORT = TC.seal();
 const SLICE = ['O1', 'O2', 'F1'];

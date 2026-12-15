@@ -203,6 +203,7 @@ const DAY = 86400000;
 const T0 = 1764547200000; // 2025-12-01T00:00:00Z
 const K2 = TL.PROGRESS_V2_KEYS.user, B2 = TL.PROGRESS_V2_KEYS.backup, K1 = TL.PROGRESS_KEYS.user;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const rankState = (st) => TA.STATES.indexOf(st);
 const throws = (fn, Type) => { try { fn(); return false; } catch (e) { return !Type || e instanceof Type; } };
 function deepFreeze(o) { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); Object.keys(o).forEach((k) => deepFreeze(o[k])); } return o; }
 const V1TEXT = JSON.stringify({ version: 1, current: 'stress', completed: ['axial', 'stress'], exercises: { 'quiz:axial:0': true, 'predict:pratt': true, 'quiz:stress:0': true }, challenges: { 'stress-limit': true } });
@@ -709,8 +710,17 @@ testCase('Progress v2: merging version 1 (architecture §10.4)', () => {
   const orphan = TL.mergeV1(TL.emptyProgressV2(), { version: 1, current: null, completed: ['dsm'], exercises: { 'quiz:dsm:0': true }, challenges: { 'fix-mechanism': true } }, LW, now);
   check('facts whose legacy unit is not in the curriculum stay pending: nothing applied, nothing recorded as merged', !orphan.changed && same(orphan.pending, { completed: ['dsm'], exercises: ['quiz:dsm:0'], challenges: ['fix-mechanism'] }) && same(orphan.progress, TL.emptyProgressV2()));
   const shipped = TL.mergeV1(TL.emptyProgressV2(), v1Record(), TC, now);
-  check('TEMPORARY characterisation test (until milestone 2.6 registers L1–L6): with the shipped curriculum every v1 fact stays pending, so the start-up merge changes nothing',
-    TC.units().filter((u) => u.legacy).length === 0 && !shipped.changed && same(shipped.progress, TL.emptyProgressV2()) && shipped.pending.completed.length === 2 && SEAL.errors.length === 0);
+  // Milestone 2.6 replaces the temporary 2.5 characterisation test (every fact pending before L1–L6 existed): the
+  // shipped curriculum now holds L1–L6, so every earlier v1 fact is absorbed at the next start-up, once.
+  check('with the shipped curriculum (L1–L6 registered in 2.6) every v1 fact is absorbed: L2 and L4 completed-v1, nothing pending',
+    TC.units().filter((u) => u.legacy).length === 6 && shipped.changed && SEAL.errors.length === 0 && same(shipped.pending, { completed: [], exercises: [], challenges: [] })
+    && shipped.progress.units.L2.status === 'completed-v1' && shipped.progress.units.L4.status === 'completed-v1' && same(shipped.absorbed, { completed: ['axial', 'stress'], exercises: ['quiz:axial:0', 'predict:pratt', 'quiz:stress:0'], challenges: ['stress-limit'] }));
+  check('... on the reviewed tags: quiz:axial:0 on compression, predict:pratt on tension and compression, quiz:stress:0 on static-determinacy, stress-limit on stress; v1 practice only',
+    (() => { const c = shipped.progress.concepts, v1 = (k) => (c[k] ? c[k].attempts.filter((a) => a.via === 'v1').map((a) => a.item).join() : '');
+      return v1('compression') === 'quiz:axial:0,predict:pratt' && v1('tension') === 'predict:pratt' && v1('static-determinacy') === 'quiz:stress:0' && v1('stress') === 'challenge:stress-limit'
+        && Object.keys(c).every((k) => c[k].demonstratedAt === null && c[k].masteredAt === null && ['not-started', 'introduced', 'practised'].indexOf(c[k].state) >= 0) && c['static-determinacy'].state === 'not-started'; })());
+  check('... covers concepts are only introduced (L2 and L4 covers), and merging again adds nothing', ['axial-force', 'zero-force-member', 'strain', 'hookes-law', 'axial-stiffness'].every((k) => shipped.progress.concepts[k].state === 'introduced' && shipped.progress.concepts[k].attempts.length === 0)
+    && !TL.mergeV1(shipped.progress, v1Record(), TC, now + DAY).changed);
   // Inputs and errors.
   check('no v1 record (null) merges nothing; empty v1 merges nothing and leaves mergedAt null', !TL.mergeV1(p, null, LW, now).changed && (() => { const x = TL.mergeV1(TL.emptyProgressV2(), TL.emptyProgress(), LW, now); return !x.changed && x.progress.legacy.v1.mergedAt === null; })());
   check('malformed v1 input is refused, not taken for empty progress', [{ version: 2 }, 'text', [], { completed: ['axial'] }].every((x) => throws(() => TL.mergeV1(p, x, LW, now), TypeError)));
@@ -731,11 +741,168 @@ testCase('Progress v2: start-up (openProgressV2) and smoke-mode isolation', () =
   check('second start: nothing new to merge, so nothing is written', !o.merge.changed && o.save === null && same(sets(s), [`set ${K2}`]));
   s = store2({ [K1]: V1TEXT });
   o = TL.openProgressV2(s, K2, TC, T0);
-  check('with the shipped curriculum (before 2.6): nothing is absorbed and nothing is written; v2 stays absent', !o.merge.changed && o.save === null && !s.data.has(K2) && sets(s).length === 0 && v1Kept(s));
+  check('with the shipped curriculum (L1–L6 since 2.6): the v1 facts are absorbed and written to v2 once, v1 untouched', o.merge.changed && o.save.saved && same(sets(s), [`set ${K2}`]) && v1Kept(s)
+    && (() => { const again = TL.openProgressV2(s, K2, TC, T0 + DAY); return !again.merge.changed && again.save === null && same(sets(s), [`set ${K2}`]); })());
   s = store2({ [K1]: V1TEXT, [TL.PROGRESS_KEYS.smoke]: JSON.stringify({ version: 1, completed: ['trusses'], exercises: {}, challenges: {} }) });
   o = TL.openProgressV2(s, TL.PROGRESS_V2_KEYS.smoke, LW, T0);
   check('smoke mode reads only the smoke v1 key and writes only the smoke v2 key; the user keys are never touched', o.save.saved && same(o.progress.legacy.v1.completed, ['trusses']) && !s.log.some((e) => e[1] === K1 || e[1] === K2 || e[1] === B2) && v1Kept(s));
   check('the v1 functions, given the v1 key, never touch the v2 key', (() => { const x = store2({ [K1]: V1TEXT, [K2]: 'v2 text' }); TL.saveProgress(x, K1, TL.loadProgress(x, K1).progress, {}); return x.data.get(K2) === 'v2 text' && !x.log.some((e) => e[1] === K2); })());
+});
+
+/* Milestone 2.6: the six lessons as legacy units L1–L6 (SP3; architecture §4.2, §9.4, §9.7; blueprint §11.7). */
+const TAGS_REVIEWED = {
+  L1: { 'quiz:trusses:0': ['triangulation'], 'quiz:trusses:1': ['ideal-truss-assumptions'], 'quiz:trusses:2': ['static-determinacy'], 'challenge:stable-truss': ['geometric-stability'] },
+  L2: { 'quiz:axial:0': ['compression'], 'quiz:axial:1': ['zero-force-member'], 'quiz:axial:2': ['zero-force-member'], 'predict:pratt': ['tension', 'compression'], 'challenge:predict-all': ['tension', 'compression'] },
+  L3: { 'quiz:supports:0': ['support-restraint'], 'quiz:supports:1': ['support-reaction'], 'quiz:supports:2': ['support-restraint', 'geometric-stability'], 'challenge:three-restraints': ['support-restraint', 'geometric-stability', 'triangulation'] },
+  L4: { 'quiz:stress:0': ['static-determinacy'], 'quiz:stress:1': ['strain'], 'quiz:stress:2': ['hookes-law'], 'challenge:stress-limit': ['stress'] },
+  L5: { 'quiz:stability:0': ['buckling'], 'quiz:stability:1': ['geometric-stability'], 'quiz:stability:2': ['buckling'], 'challenge:fix-mechanism': ['geometric-stability', 'triangulation'] },
+  L6: { 'quiz:dsm:0': ['boundary-conditions'], 'quiz:dsm:1': ['stiffness-assembly'] },
+};
+testCase('Legacy units L1–L6: registration, ids, aliases and reviewed tags (milestone 2.6)', () => {
+  const legacy = TC.units().filter((u) => u.legacy);
+  check('six legacy units L1–L6 are registered, one per lesson in order, and TrussLessons.LESSONS still has the six lessons', same(legacy.map((u) => u.id), ['L1', 'L2', 'L3', 'L4', 'L5', 'L6']) && same(legacy.map((u) => u.legacy.lessonId), TL.LESSONS.map((l) => l.id)) && TL.LESSONS.length === 6);
+  check('the shipped registry seals with 0 errors; the only warnings are pending reserved ids', SEAL.errors.length === 0 && SEAL.warnings.every((w) => w.code === 'legacy-concept-pending') && SEAL.stats.legacyUnits === 6 && SEAL.stats.reservedConcepts === 17);
+  check('legacy units are active (ready), learner-visible, teach nothing, and are not retired early', legacy.every((u) => u.status === 'ready' && TC.isLearnerVisible(u) && u.teaches.length === 0 && !u.supersededBy));
+  check('coversWith is the "retired when" column of blueprint §11.7', same(legacy.map((u) => u.legacy.coversWith), [['S6', 'S7', 'A3'], ['S4', 'A5'], ['S3', 'A2'], ['B2', 'B3', 'B4', 'B5'], ['S6', 'B9'], ['K2', 'K3', 'K4', 'K5', 'K6']]));
+  check('covers lists each lesson\'s concepts, each reserved for a unit of its coversWith', legacy.every((u) => u.legacy.covers.length && u.legacy.covers.every((c) => { const r = TC.reservedConcept(c); return r && u.legacy.coversWith.indexOf(r.firstTaughtIn) >= 0; })));
+  check('aliases keep every v1 id: each quiz:<lesson>:<k>, predict:pratt and the five challenges', same(legacy.map((u) => u.legacy.aliases.filter((a) => /^quiz:/.test(a)).length), TL.LESSONS.map((l) => l.check.length))
+    && legacy[1].legacy.aliases.indexOf('predict:pratt') >= 0 && same(legacy.map((u) => u.legacy.aliases.filter((a) => /^challenge:/.test(a)).map((a) => a.slice(10))).flat().sort(), TL.LESSONS.filter((l) => l.challenge).map((l) => l.challenge.id).sort()));
+  check('the reviewed tags are exactly these (each item tagged only with what it tests; changed only with a review)', legacy.every((u) => same(u.legacy.itemTags, TAGS_REVIEWED[u.id])), JSON.stringify(legacy.map((u) => u.legacy.itemTags)));
+  check('every tag and covers id is a reserved concept id, unique within its list', legacy.every((u) => Object.keys(u.legacy.itemTags).every((a) => { const t = u.legacy.itemTags[a]; return t.length && new Set(t).size === t.length && t.every((c) => !!TC.reservedConcept(c)); })));
+  check('the 17 reserved ids each name the curriculum unit that will first teach them, and none is registered yet (ids only, no records)', TL.RESERVED_CONCEPTS.length === 17 && TC.reservedConcepts().every((r) => r.status === 'pending' && !r.registered && TC.unit(r.firstTaughtIn) && !TC.unit(r.firstTaughtIn).legacy && !TC.concept(r.id)));
+  const items = TL.LESSONS.map((l) => l.check.map((q, k) => TC.item(TL.legacyItemId(l.id, k)))).flat();
+  check('each quiz question is the choice item L<n>.q<k+1>, with the lesson\'s own text and answer (17 items)', items.length === 17 && TL.LESSONS.every((l, n) => l.check.every((q, k) => { const it = TC.item(`L${n + 1}.q${k + 1}`);
+    return it && it.type === 'choice' && it.prompt[0] === q.q && it.options.length === q.options.length && it.options.findIndex((o) => o.correct) === q.answer && same(it.concepts, TAGS_REVIEWED[`L${n + 1}`][`quiz:${l.id}:${k}`]); })));
+  check('each legacy unit\'s check is all of its quiz items, in order', legacy.every((u, n) => same(u.check.items, TL.LESSONS[n].check.map((q, k) => `${u.id}.q${k + 1}`))));
+  check('the legacy item ids keep the v1 question order: legacyItemId(axial, 0) is L2.q1; legacyOptionId(1) is b', TL.legacyItemId('axial', 0) === 'L2.q1' && TL.legacyOptionId(1) === 'b' && TL.legacyUnitOf(TC, 'stress').id === 'L4');
+  check('TrussAssessment.check judges a legacy question exactly as the lesson does', TL.LESSONS.every((l) => l.check.every((q, k) => q.options.every((o, j) => TA.check(TC.item(TL.legacyItemId(l.id, k)), null, TL.legacyOptionId(j)).ok === TL.checkAnswer(l, k, j).correct))));
+});
+
+testCase('Legacy evidence: legacy-check sittings, predictions and challenges are practice only (milestone 2.6)', () => {
+  const now = T0 + 20 * DAY;
+  let p = TL.emptyProgressV2();
+  let st = TA.startSitting(p, { unit: 'L2', kind: 'legacy-check' }, TC, null, now, 77);
+  p = st.progress;
+  check('opening a lesson\'s check starts a legacy-check sitting with one slot per quiz question', st.sittingId === 'L2:legacy-check:1' && same(p.sittings[st.sittingId].slots.map((s) => s.item), ['L2.q1', 'L2.q2', 'L2.q3']));
+  const answer = (pr, sid, k, j) => { const it = TC.item(`L2.q${k + 1}`); const v = TA.check(it, null, TL.legacyOptionId(j)); return TA.recordAttempt(pr, { item: it.id, sittingId: sid, ok: v.ok }, TC, null, now); };
+  p = answer(p, st.sittingId, 0, 0); // wrong first (answer is option 1)
+  p = answer(p, st.sittingId, 0, 1); // then right: a later submission
+  const slot0 = p.sittings[st.sittingId].slots[0];
+  check('the first submission of a slot is kept (wrong), a retry after the immediate feedback is recorded with first: false', slot0.ok === false && slot0.answered === 'L2.q1'
+    && same(p.concepts.compression.attempts.map((a) => [a.ok, a.first, a.via, a.sittingId, a.item]), [[false, true, 'legacy', 'L2:legacy-check:1', 'L2.q1'], [true, false, 'legacy', 'L2:legacy-check:1', 'L2.q1']]));
+  check('a legacy answer is recorded on the item\'s tags only (compression), never on covers concepts', !p.concepts.tension && !p.concepts['axial-force']);
+  p = answer(p, st.sittingId, 1, 1); p = answer(p, st.sittingId, 2, 1);
+  let cl = TA.closeSitting(p, st.sittingId, TC, null, now);
+  check('the completed sitting is judged by the legacy rule (every first submission correct): failed here, demonstrates nothing', cl.outcome.passed === false && cl.outcome.demonstrated.length === 0);
+  p = cl.progress;
+  for (let n = 0; n < 6; n++) { // six perfect sittings on L2
+    st = TA.startSitting(p, { unit: 'L2', kind: 'legacy-check' }, TC, null, now + n, 100 + n);
+    p = st.progress;
+    [1, 1, 1].forEach((j, k) => { p = answer(p, st.sittingId, k, j); });
+    cl = TA.closeSitting(p, st.sittingId, TC, null, now + n);
+    p = cl.progress;
+  }
+  check('any number of perfect legacy sittings never demonstrates or masters a concept (practised at most)', cl.outcome.passed === true && cl.outcome.demonstrated.length === 0
+    && Object.keys(p.concepts).every((c) => p.concepts[c].demonstratedAt === null && p.concepts[c].masteredAt === null && rankState(p.concepts[c].state) <= rankState('practised')) && p.concepts['zero-force-member'].state === 'practised');
+  // Milestone 2.8 applies the legacy rule (architecture §9.7): a completed legacy-check sitting with every first answer correct.
+  check('a passed legacy check makes the legacy unit complete (evidence-based, milestone 2.8) and introduces its covers, while demonstrating nothing', p.units.L2.status === 'complete'
+    && ['axial-force', 'tension', 'compression', 'zero-force-member'].every((c) => p.concepts[c] && p.concepts[c].state !== 'not-started' && p.concepts[c].demonstratedAt === null));
+  check('sitting ids are never reused, and only the last closed sitting is kept', p.sittingCounters['L2:legacy-check'] === 7 && same(Object.keys(p.sittings), ['L2:legacy-check:7']));
+  // The legacy completion rule (milestone 2.8): only a passed sitting completes the unit; it upgrades completed-v1 and skipped.
+  const legacyPass = (pr, unit, oks) => { let x = TA.startSitting(pr, { unit, kind: 'legacy-check' }, TC, null, now, 9); const sid = x.sittingId; let y = x.progress;
+    y.sittings[sid].slots.forEach((sl, k) => { y = TA.recordAttempt(y, { item: sl.item, sittingId: sid, ok: oks[k] }, TC, null, now); }); return TA.closeSitting(y, sid, TC, null, now).progress; };
+  check('a failed legacy check leaves the unit status as it was', legacyPass(TL.emptyProgressV2(), 'L6', [true, false]).units.L6 === undefined);
+  check('a passed legacy check upgrades self-declared completed-v1 to complete', legacyPass(TL.recordCompletedV1(TL.emptyProgressV2(), 'L6', TC, now), 'L6', [true, true]).units.L6.status === 'complete');
+  check('... and a skipped legacy unit too (taking the unit undoes a skip)', legacyPass(TA.skip(TL.emptyProgressV2(), 'L6', now), 'L6', [true, true]).units.L6.status === 'complete');
+  // Retirement lives on the curriculum unit (review E2 of 2.8): a retired L6 whose progress says completed-v1 keeps it.
+  check('a retired legacy unit keeps its stored status', (() => { const retired = Object.assign({}, TC, { unit: (id) => (id === 'L6' ? Object.assign({}, TC.unit('L6'), { status: 'retired', supersededBy: ['K5'] }) : TC.unit(id)) });
+    const r0 = TL.recordCompletedV1(TL.emptyProgressV2(), 'L6', TC, now); let x = TA.startSitting(r0, { unit: 'L6', kind: 'legacy-check' }, retired, null, now, 9); let y = x.progress;
+    y.sittings[x.sittingId].slots.forEach((sl) => { y = TA.recordAttempt(y, { item: sl.item, sittingId: x.sittingId, ok: true }, retired, null, now); });
+    return TA.closeSitting(y, x.sittingId, retired, null, now).progress.units.L6.status === 'completed-v1'; })());
+  // Predictions and challenges.
+  let q = TL.emptyProgressV2();
+  let r = TL.recordLegacyAlias(q, 'challenge:stress-limit', TC, now);
+  check('a passed challenge: the alias is kept and one legacy practice record is written on its tags (stress)', r.recorded && r.progress.aliases['challenge:stress-limit'] === true && same(r.progress.concepts.stress.attempts.map((a) => [a.via, a.item, a.ok, a.first, a.level, a.seed]), [['legacy', 'challenge:stress-limit', true, true, 1, null]]));
+  const again = TL.recordLegacyAlias(r.progress, 'challenge:stress-limit', TC, now + 1);
+  check('... met again, nothing more is recorded (a repeated check cannot inflate practice)', !again.recorded && same(again.progress, r.progress));
+  r = TL.recordLegacyAlias(r.progress, 'predict:pratt', TC, now);
+  check('predict:pratt (lesson 2) records on tension and compression and is kept in aliases', r.recorded && r.progress.aliases['predict:pratt'] && r.progress.concepts.tension.attempts.length === 1 && r.progress.concepts.compression.attempts.length === 1);
+  check('an alias no legacy unit owns (predict:warren) records nothing', !TL.recordLegacyAlias(r.progress, 'predict:warren', TC, now).recorded);
+  check('quiz answers are not recorded this way (they need their sitting)', throws(() => TL.recordLegacyAlias(r.progress, 'quiz:axial:0', TC, now), RangeError));
+  check('recordLegacyFact accepts only prediction and challenge aliases with tags', throws(() => TA.recordLegacyFact(q, { item: 'L2.q1', concepts: ['tension'] }, TC, null, now), TypeError) && throws(() => TA.recordLegacyFact(q, { item: 'challenge:x', concepts: [] }, TC, null, now), TypeError));
+  // A demonstrated concept: legacy evidence changes nothing of its reinforcement state.
+  const d = TL.emptyProgressV2();
+  d.concepts.stress = { state: 'demonstrated', reinforce: true, runs: { fail: 2, ok: 0 }, introducedAt: T0, demonstratedAt: T0, demonstratedIn: 'B2:check:1', masteredAt: null, review: { step: 0, lastReviewAt: T0, due: T0 + DAY }, attempts: [] };
+  const y = TL.recordLegacyAlias(d, 'challenge:stress-limit', TC, T0 + 10 * DAY).progress.concepts.stress;
+  check('legacy evidence on a demonstrated concept never masters it, clears the flag or changes the run counters', y.state === 'demonstrated' && y.reinforce === true && same(y.runs, { fail: 2, ok: 0 }) && same(y.review, d.concepts.stress.review));
+});
+
+testCase('A legacy quiz item is legacy evidence only, by any route (review E1 of 2.6; architecture §9.4.4 row legacy)', () => {
+  const now = T0 + 50 * DAY;
+  // A registry in which a later batch has registered "strain" (taught in B3), and a learner who has demonstrated it.
+  const later = Object.assign({}, TC, { concept: (id) => (id === 'strain' ? { id: 'strain', title: 'Strain', introducedIn: 'B3', terms: ['strain'], misconceptions: [] } : TC.concept(id)),
+    itemsFor: (q) => TC.itemsFor(q).concat(q && q.concept === 'strain' ? [{ id: 'B3.q1', type: 'choice', level: 2, concepts: ['strain'], prompt: ['x'], options: [{ id: 'a', text: 'a', correct: true }, { id: 'b', text: 'b', correct: false }] }] : []) });
+  const p = TL.emptyProgressV2();
+  p.concepts.strain = { state: 'demonstrated', reinforce: true, runs: { fail: 2, ok: 0 }, introducedAt: T0, demonstratedAt: T0, demonstratedIn: 'B3:check:1', masteredAt: null, review: { step: 0, lastReviewAt: T0, due: T0 + DAY }, attempts: [] };
+  check('a legacy quiz item answered as a review is refused, so it can never master or clear needs reinforcement', throws(() => TA.recordAttempt(p, { item: 'L4.q2', sittingId: null, ok: true, via: 'review' }, later, null, now), RangeError));
+  check('... and as practice outside its legacy-check sitting (only via legacy)', throws(() => TA.recordAttempt(p, { item: 'L4.q2', sittingId: null, ok: true, via: 'practice' }, later, null, now), RangeError));
+  check('... a legacy answer outside a sitting is accepted, as legacy practice that changes no reinforcement state', (() => { const y = TA.recordAttempt(p, { item: 'L4.q2', sittingId: null, ok: true, via: 'legacy' }, later, null, now).concepts.strain; return y.state === 'demonstrated' && y.reinforce === true && same(y.runs, { fail: 2, ok: 0 }); })());
+  // B3.q1 was answered in the check, L4.q2 never: least-recently attempted first would pick the legacy item without the rule
+  const pr = JSON.parse(JSON.stringify(p));
+  pr.concepts.strain.attempts = [{ item: 'B3.q1', sittingId: 'B3:check:1', at: T0, seed: null, ok: true, first: true, hints: 0, finalHint: false, level: 2, via: 'unit' }];
+  const rs = TA.reviewSet(pr, later, now, null, { size: 3 });
+  check('a review set never serves a legacy quiz item (only the curriculum item of the concept)', rs.length > 0 && rs.every((x) => !/^L\d+\./.test(x.item)) && rs.some((x) => x.item === 'B3.q1'), JSON.stringify(rs));
+});
+
+testCase('Mark as complete records completed-v1 only (milestone 2.6; architecture §9.7)', () => {
+  const now = T0 + 30 * DAY;
+  let p = TL.recordCompletedV1(TL.emptyProgressV2(), 'L3', TC, now);
+  check('the unit becomes completed-v1 (self-declared), never complete', same(p.units.L3, { status: 'completed-v1', since: now }));
+  check('its covers concepts become introduced, with no attempt and no other state', ['support-restraint', 'support-reaction'].every((c) => p.concepts[c].state === 'introduced' && p.concepts[c].attempts.length === 0 && p.concepts[c].demonstratedAt === null) && Object.keys(p.concepts).length === 2);
+  check('marking again changes nothing (since kept)', same(TL.recordCompletedV1(p, 'L3', TC, now + DAY).units.L3, { status: 'completed-v1', since: now }));
+  ['complete', 'tested-out', 'skipped', 'retired'].forEach((stt) => {
+    const x = TL.emptyProgressV2(); x.units.L3 = { status: stt, since: T0 };
+    check(`${stt} is never replaced by Mark as complete`, same(TL.recordCompletedV1(x, 'L3', TC, now).units.L3, { status: stt, since: T0 }));
+  });
+  check('in-progress becomes completed-v1', TL.recordCompletedV1((() => { const x = TL.emptyProgressV2(); x.units.L3 = { status: 'in-progress', since: T0 }; return x; })(), 'L3', TC, now).units.L3.status === 'completed-v1');
+  check('only a registered legacy unit can be marked complete', throws(() => TL.recordCompletedV1(TL.emptyProgressV2(), 'F1', TC, now), RangeError) && throws(() => TL.recordCompletedV1(TL.emptyProgressV2(), 'L9', TC, now), RangeError));
+  check('the input record is not changed', (() => { const x = deepFreeze(TL.emptyProgressV2()); TL.recordCompletedV1(x, 'L1', TC, now); return same(x, TL.emptyProgressV2()); })());
+});
+
+testCase('Legacy evidence is stored, survives reload, and resolves when the concept records arrive (milestone 2.6)', () => {
+  const now = T0 + 40 * DAY;
+  const s = store2({ [K1]: V1TEXT });
+  let o = TL.openProgressV2(s, K2, TC, now);
+  let p = o.progress;
+  let st = TA.startSitting(p, { unit: 'L4', kind: 'legacy-check' }, TC, null, now, 5);
+  p = st.progress;
+  TL.LESSONS[3].check.forEach((q, k) => { p = TA.recordAttempt(p, { item: `L4.q${k + 1}`, sittingId: st.sittingId, ok: true }, TC, null, now); });
+  p = TA.closeSitting(p, st.sittingId, TC, null, now).progress;
+  p = TL.recordLegacyAlias(p, 'challenge:stress-limit', TC, now).progress;
+  p = TL.recordCompletedV1(p, 'L4', TC, now);
+  const w = TL.saveProgressV2(s, K2, p, o.status);
+  check('legacy sittings, challenge evidence and completed-v1 are written to v2 only; v1 is never written', w.saved && v1Kept(s) && !s.log.some((e) => e[0] !== 'get' && /learn\.v1/.test(e[1])));
+  const back = TL.loadProgressV2(s, K2, TC);
+  check('they read back unchanged after a reload (VS9 headless)', back.source === 'stored' && same(back.progress, JSON.parse(s.data.get(K2))) && same(JSON.parse(JSON.stringify(back.progress)), JSON.parse(JSON.stringify(TL.normaliseProgressV2(p, TC).progress))));
+  // The pending → registered transition: a registry in which a later content batch has added the record for "strain".
+  const later = { units: TC.units, unit: TC.unit, item: TC.item, misconception: TC.misconception, concept: (id) => (id === 'strain' ? { id: 'strain', title: 'Strain', introducedIn: 'B3', terms: ['strain'] } : TC.concept(id)) };
+  const n = TL.normaliseProgressV2(back.progress, later);
+  check('once the concept record exists, the stored evidence resolves under the same id: no rename, no migration, nothing dropped', n.dropped === 0 && same(n.progress.concepts.strain, back.progress.concepts.strain) && n.progress.concepts.strain.attempts.length === 1 && n.progress.concepts.strain.attempts[0].item === 'L4.q2');
+  check('... and the assessment rules read it as before (practice only)', TA.conceptState(n.progress, 'strain', null, now).state === back.progress.concepts.strain.state && back.progress.concepts.strain.demonstratedAt === null);
+});
+
+testCase('Storage spy: since milestone 2.6 no page path writes a v1 key, and no v1 function is given a v2 key', () => {
+  const src = NODE ? require('fs').readFileSync(require('path').join(__dirname, '..', 'script.js'), 'utf8') : readFile('script.js');
+  check('script.js calls no v1 writer (TLS.saveProgress) and has no saveLearnProgress any more', !/\bTLS\.saveProgress\s*\(/.test(src) && !/\bsaveLearnProgress\s*\(/.test(src));
+  check('script.js gives the v1 reader only the v1 key, and the v2 functions only the v2 key', !/TLS\.loadProgress\s*\([^)]*PROGRESS_V2_KEY/.test(src) && !/TLS\.(load|save|open)ProgressV2\s*\([^)]*PROGRESS_KEY\b/.test(src));
+  check('the only setItem/removeItem on a learning-progress key in script.js are the smoke-mode clears and the smoke restore', (src.match(/STORE\.(setItem|removeItem)\(PROGRESS_(V2_)?KEY/g) || []).length === 3 && (src.match(/STORE\.removeItem\(PROGRESS_KEY\)/g) || []).length === 1);
+  const spy = store2({ [K1]: V1TEXT });
+  const o = TL.openProgressV2(spy, K2, TC, T0);
+  let p = TL.recordCompletedV1(o.progress, 'L1', TC, T0 + 1);
+  p = TL.recordLegacyAlias(p, 'challenge:stable-truss', TC, T0 + 2).progress;
+  TL.saveProgressV2(spy, K2, p, o.status);
+  check('a v2-era session (merge, Mark as complete, a challenge, saves) writes only the v2 key', spy.log.filter((e) => e[0] !== 'get').every((e) => e[1] === K2) && v1Kept(spy));
+  check('openProgressV2 reads version 1 through the v1 key only, never a v2 key', spy.log.filter((e) => e[0] === 'get' && /learn\.v1/.test(e[1])).every((e) => e[1] === K1));
 });
 
 testCase('Progress v2: size budget (architecture §10.2: at most 512 KB at full synthetic use)', () => {

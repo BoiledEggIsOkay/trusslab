@@ -19,6 +19,15 @@
  * reference that id in `uses` instead of creating another. The 76 unit outlines therefore start with `teaches: []`,
  * and nothing requires a future concept to exist before its batch. The lint checks uniqueness and every reference.
  *
+ * Legacy units and reserved concept ids (milestone 2.6; maintainer decision 2026-12-13, a narrow exception to E4).
+ * lessons.js registers the six existing lessons as legacy units L1–L6 with registerLegacy(): their legacy records,
+ * their quiz items L<n>.q<k>, and the reserved concept ids their tags use, each naming the unit that will first teach
+ * it. Ids only: no concept record, term or text is written early. A reserved id whose record does not exist yet is
+ * accepted in legacy references only (covers, itemTags, legacy items), with a `legacy-concept-pending` warning; an
+ * unknown, unreserved id is an error, and ordinary content must reference registered concepts as before. A retired
+ * legacy unit must have every referenced concept registered and every coversWith unit ready (the retirement gate).
+ * When the batch adds the record under the same id, it resolves the tags and every stored attempt with no migration.
+ *
  * Archetypes (maintainer decision, milestone 2.1). Every unit declares exactly one primary `archetype` (T1–T8) and,
  * optionally, `secondaryArchetypes`. The primary archetype guides the teaching approach; it is not a template. The
  * lint asks only for the minimum section kinds of the primary archetype (ARCHETYPES[].requiredSections), in any
@@ -146,6 +155,10 @@
       'teaches', 'uses', 'objectives', 'misconceptions', 'experiments', 'sections', 'check', 'testOut', 'revisitedIn', 'sources', 'phone',
       'phoneNote', 'review', 'legacy'],
     objective: ['id', 'text', 'concepts', 'level', 'part'],
+    // Legacy units L1–L6 (milestone 2.6, SP3; architecture §4.2): registered by lessons.js through registerLegacy().
+    legacyPack: ['file', 'units', 'items', 'reservedConcepts'],
+    legacy: ['lessonId', 'covers', 'coversWith', 'aliases', 'itemTags'],
+    reservedConcept: ['id', 'firstTaughtIn', 'status', 'note'],
     concept: ['id', 'title', 'introducedIn', 'terms', 'essential', 'misconceptions', 'deepenedIn'],
     misconception: ['id', 'statement', 'correction', 'concepts', 'refutedIn', 'diagnosticItems', 'sources'],
     experiment: ['id', 'title', 'units', 'concepts', 'basis', 'priority', 'kind', 'objective', 'observe', 'conclusion', 'physics', 'build',
@@ -366,6 +379,10 @@
     const owner = {}; // kind -> Map(id -> pack file)
     KINDS.forEach((k) => { store[k] = new Map(); owner[k] = new Map(); });
     const packs = [];
+    const legacyPacks = [];
+    // Reserved concept ids (maintainer decision, milestone 2.6; architecture §4.2 "Reserved concept ids"): ids fixed
+    // before their concept record exists, for the legacy tags only. id -> { id, firstTaughtIn, status, note }.
+    const reserved = new Map();
     const registerErrors = [];
     let sealed = false, sealReport = null, cache = null;
 
@@ -413,6 +430,45 @@
         });
       });
       Object.keys(pack).forEach((k) => { if (FIELDS.pack.indexOf(k) < 0) registerErrors.push({ warning: true, code: 'unknown-field', where, field: k, id: null, message: `${where}: unknown field "${k}" (ignored).` }); });
+      registerErrors.push(...errors);
+      return { accepted: true, errors: errors.slice() };
+    }
+
+    /**
+     * Registers the legacy units L1–L6 (milestone 2.6, SP3), their quiz items (`L<n>.q<k>`) and the reserved concept
+     * ids their tags use. Called once by lessons.js at load, before sealing. A legacy unit has no domain, so it is not
+     * a content pack; everything else (duplicates recorded, never thrown; validation at seal) is as for register().
+     */
+    function registerLegacy(pack) {
+      if (sealed) throw new Error('TrussCurriculum.registerLegacy: the registry is sealed; lessons.js must load before script.js seals it.');
+      cache = null;
+      const errors = [];
+      const file = isObj(pack) && isStr(pack.file) ? pack.file : '(unknown file)';
+      const where = `legacy pack ${file}`;
+      if (!isObj(pack)) {
+        err(errors, 'pack-invalid', 'legacy pack', null, null, 'registerLegacy() was given something that is not a legacy pack object.');
+        registerErrors.push(...errors);
+        return { accepted: false, errors: errors.slice() };
+      }
+      legacyPacks.push(pack);
+      [['units', 'unit'], ['items', 'item']].forEach(([field, kind]) => {
+        const arr = pack[field];
+        if (!Array.isArray(arr)) { err(errors, 'missing-field', where, field, null, `${field} must be an array.`); return; }
+        arr.forEach((rec, i) => {
+          if (!isObj(rec) || !isStr(rec.id)) { err(errors, 'missing-field', where, `${field}[${i}].id`, null, `${field}[${i}] has no string id.`); return; }
+          if (kind === 'unit' && !isObj(rec.legacy)) { err(errors, 'legacy-pack', where, `${field}[${i}].legacy`, rec.id, `unit ${rec.id} has no legacy record; only legacy units are registered here.`); return; }
+          if (store[kind].has(rec.id)) { err(errors, 'duplicate-id', where, `${field}[${i}].id`, rec.id, `${kind} id ${rec.id} is already registered by ${owner[kind].get(rec.id)}; the first registration wins.`); return; }
+          store[kind].set(rec.id, rec);
+          owner[kind].set(rec.id, file);
+        });
+      });
+      asArr(pack.reservedConcepts).forEach((r, i) => {
+        if (!isObj(r) || !isStr(r.id)) { err(errors, 'missing-field', where, `reservedConcepts[${i}].id`, null, `reservedConcepts[${i}] has no string id.`); return; }
+        if (reserved.has(r.id)) { err(errors, 'duplicate-id', where, `reservedConcepts[${i}].id`, r.id, `reserved concept id ${r.id} is listed twice.`); return; }
+        reserved.set(r.id, r);
+      });
+      if (pack.reservedConcepts !== undefined && !Array.isArray(pack.reservedConcepts)) err(errors, 'invalid-type', where, 'reservedConcepts', null, 'reservedConcepts must be an array.');
+      Object.keys(pack).forEach((k) => { if (FIELDS.legacyPack.indexOf(k) < 0) registerErrors.push({ warning: true, code: 'unknown-field', where, field: k, id: null, message: `${where}: unknown field "${k}" (ignored).` }); });
       registerErrors.push(...errors);
       return { accepted: true, errors: errors.slice() };
     }
@@ -623,7 +679,75 @@
       /** The highest objective level of concept c in the unit's base part, or in its extension part when `extension` is true. */
       const objectiveLevel = (u, c, extension) => asArr(u.objectives).filter((o) => isObj(o) && asArr(o.concepts).indexOf(c) >= 0 && (o.part === 'extension') === !!extension).reduce((m, o) => Math.max(m, isInt(o.level) ? o.level : 0), 0);
 
+      /*
+       * Legacy units L1–L6 (milestone 2.6; architecture §4.2, §9.7). They point at the lessons in TrussLessons.LESSONS
+       * and teach nothing, so the curriculum-unit rules (sections, objectives, review dates, check size, taught
+       * concepts) do not apply; these do. Concept references of a legacy unit (covers, itemTags, its items' concepts)
+       * may name a reserved concept id whose record does not exist yet: a warning while the unit is active, an error
+       * once it is retired (the retirement gate). Any other unresolved concept id is an error, as everywhere.
+       */
+      const legacyConceptRef = (c, u, where, field) => {
+        if (!isStr(c)) { E('invalid-type', where, field, null, 'a concept reference is a concept id.'); return; }
+        if (concept(c)) return;
+        const r = reserved.get(c);
+        if (!r) { E('unknown-ref', where, field, c, `unknown concept ${c}: it is neither registered nor a reserved concept id.`); return; }
+        if (u && u.status === 'retired') E('legacy-retire-unresolved', where, field, c, `retired legacy unit ${u.id} references concept ${c}, which has no concept record yet (reserved for ${r.firstTaughtIn}); a legacy unit retires only when every concept it references is registered and taught by its designated unit.`);
+        else W('legacy-concept-pending', where, field, c, `reserved concept ${c} is pending: not yet taught (its record is added by the content batch of ${r.firstTaughtIn}).`);
+      };
+      const ALIAS = /^(quiz:[a-z0-9-]+:\d+|predict:[a-z0-9-]+|challenge:[a-z0-9-]+)$/;
+      const aliasOwner = new Map(), lessonOwner = new Map();
+      g.units.filter((u) => u.legacy).forEach((u) => {
+        const where = `legacy unit ${u.id}`, L = u.legacy;
+        unknownFields(u, 'unit', where);
+        if (!RE.legacyUnit.test(u.id)) E('invalid-id', where, 'id', u.id, 'a legacy unit id is L + number (§4.1).');
+        if (!isStr(u.title)) E('missing-field', where, 'title', u.id, 'title is required.');
+        if (!isInt(u.order) || u.order < 1) E('invalid-type', where, 'order', u.order, 'order must be a positive integer.');
+        if (u.status !== 'ready' && u.status !== 'retired') E('invalid-value', where, 'status', u.status, "a legacy unit is 'ready' (active) or 'retired'.");
+        if (!Array.isArray(u.teaches) || u.teaches.length) E('invalid-value', where, 'teaches', u.id, 'a legacy unit teaches no concepts: teaches is [] (its legacy.covers lists them).');
+        ['requires', 'recommends'].forEach((f) => {
+          if (!Array.isArray(u[f])) E('missing-field', where, f, u.id, `${f} must be an array (it may be empty).`);
+          asArr(u[f]).forEach((p) => { if (!unit(p)) E('unknown-ref', where, f, p, `${f} names unknown unit ${p}.`); });
+        });
+        if (u.status === 'retired' && !(isStrArray(u.supersededBy) && u.supersededBy.length)) E('missing-field', where, 'supersededBy', u.id, 'a retired unit names the units that replace it in supersededBy.');
+        asArr(u.supersededBy).forEach((s) => { if (!unit(s)) E('unknown-ref', where, 'supersededBy', s, `supersededBy names unknown unit ${s}.`); });
+        Object.keys(L).forEach((k) => { if (FIELDS.legacy.indexOf(k) < 0) W('unknown-field', where, `legacy.${k}`, u.id, `unknown field "${k}" (ignored; check its spelling).`); });
+        if (!isStr(L.lessonId)) E('missing-field', where, 'legacy.lessonId', u.id, 'legacy.lessonId names the lesson in TrussLessons.LESSONS.');
+        else if (lessonOwner.has(L.lessonId)) E('duplicate-ref', where, 'legacy.lessonId', L.lessonId, `lesson ${L.lessonId} is already the lesson of ${lessonOwner.get(L.lessonId)}.`);
+        else lessonOwner.set(L.lessonId, u.id);
+        if (!(isStrArray(L.covers) && L.covers.length)) E('missing-field', where, 'legacy.covers', u.id, 'legacy.covers lists the concepts of the lesson (at least one).');
+        asArr(L.covers).forEach((c) => legacyConceptRef(c, u, where, 'legacy.covers'));
+        if (!(isStrArray(L.coversWith) && L.coversWith.length)) E('missing-field', where, 'legacy.coversWith', u.id, 'legacy.coversWith names the curriculum units that replace the lesson.');
+        asArr(L.coversWith).forEach((x) => {
+          const cu = unit(x);
+          if (!cu || cu.legacy) E('unknown-ref', where, 'legacy.coversWith', x, `coversWith names ${x}, which is not a registered curriculum unit.`);
+          else if (u.status === 'retired' && cu.status !== 'ready') E('legacy-retire-unresolved', where, 'legacy.coversWith', x, `legacy unit ${u.id} is retired, but ${x} is ${cu.status}; it retires only when every coversWith unit is ready.`);
+        });
+        if (!isStrArray(L.aliases)) E('missing-field', where, 'legacy.aliases', u.id, 'legacy.aliases lists the v1 exercise and challenge ids the lesson owns.');
+        asArr(L.aliases).forEach((a, j) => {
+          if (!ALIAS.test(a)) E('invalid-id', where, `legacy.aliases[${j}]`, a, 'an alias is quiz:<lesson>:<k>, predict:<example> or challenge:<id>.');
+          if (aliasOwner.has(a)) E('duplicate-ref', where, `legacy.aliases[${j}]`, a, `alias ${a} is already owned by ${aliasOwner.get(a)}.`);
+          else aliasOwner.set(a, u.id);
+          if (!isObj(L.itemTags) || !isStrArray(L.itemTags[a]) || !L.itemTags[a].length) E('legacy-untagged', where, `legacy.itemTags`, a, `alias ${a} has no concept tags: every legacy quiz item, prediction and challenge is tagged with the concepts it tests.`);
+        });
+        if (!isObj(L.itemTags)) E('missing-field', where, 'legacy.itemTags', u.id, 'legacy.itemTags maps each alias to the concepts it tests.');
+        else Object.keys(L.itemTags).forEach((a) => {
+          if (asArr(L.aliases).indexOf(a) < 0) E('unknown-ref', where, 'legacy.itemTags', a, `itemTags names ${a}, which is not one of the unit's aliases.`);
+          const tags = asArr(L.itemTags[a]);
+          if (new Set(tags).size !== tags.length) E('duplicate-ref', where, `legacy.itemTags.${a}`, a, 'a concept is tagged twice.');
+          tags.forEach((c) => legacyConceptRef(c, u, where, `legacy.itemTags.${a}`));
+        });
+        if (u.check !== undefined) {
+          const ids = isObj(u.check) ? u.check.items : null;
+          if (!(isStrArray(ids) && ids.length >= 1 && ids.length <= 6)) E('check-size', where, 'check.items', u.id, 'a legacy check lists 1–6 of its quiz items.');
+          else {
+            if (new Set(ids).size !== ids.length) E('duplicate-ref', where, 'check.items', u.id, 'the check lists an item twice.');
+            ids.forEach((id) => { if (!item(id) || unitOfItem(id) !== u.id) E('check-item-unit', where, 'check.items', id, `the check names ${id}, which is not a registered item of ${u.id}.`); });
+          }
+        }
+      });
+
       g.units.forEach((u) => {
+        if (u.legacy) return; // validated above
         const where = `unit ${u.id}`, at = [u.id];
         const active = u.status === 'draft' || u.status === 'ready';
         unknownFields(u, 'unit', where);
@@ -987,6 +1111,33 @@
         const where = `item ${it.id}`;
         unknownFields(it, 'item', where);
         const owner = unit(unitOfItem(it.id));
+        if (owner && owner.legacy) {
+          // A legacy quiz item (milestone 2.6): L<n>.q<k+1> is the v1 exercise quiz:<lessonId>:<k>, whose question stays
+          // in TrussLessons.LESSONS. Its concepts are exactly the reviewed tags of that alias (itemTags), so evidence
+          // is attributed only to what the question tests; reserved ids are allowed as for the unit (pending warning).
+          const m = /\.q([1-9]\d*)$/.exec(it.id);
+          const alias = m && isObj(owner.legacy) ? `quiz:${owner.legacy.lessonId}:${Number(m[1]) - 1}` : null;
+          if (!RE.item.test(it.id)) E('invalid-id', where, 'id', it.id, 'an item id is the unit id + .q + number.');
+          if (it.type !== 'choice') E('invalid-value', where, 'type', it.type, "a legacy quiz item is a 'choice' item.");
+          if (!isInt(it.level) || it.level < 1 || it.level > 4) E('invalid-value', where, 'level', it.level, 'level (difficulty) must be an integer 1–4.');
+          if (!(isStrArray(it.concepts) && it.concepts.length)) E('missing-field', where, 'concepts', it.id, 'concepts must list at least one primary concept.');
+          asArr(it.concepts).forEach((c) => legacyConceptRef(c, owner, where, 'concepts'));
+          if (it.uses !== undefined && asArr(it.uses).length) E('invalid-value', where, 'uses', it.id, 'a legacy quiz item has no uses concepts (legacy evidence is practice on its tags only).');
+          if (!alias || asArr(owner.legacy.aliases).indexOf(alias) < 0) E('unknown-ref', where, 'id', it.id, `item ${it.id} corresponds to ${alias}, which is not an alias of ${owner.id}.`);
+          else {
+            const tags = isObj(owner.legacy.itemTags) ? asArr(owner.legacy.itemTags[alias]) : [];
+            const cs = asArr(it.concepts);
+            if (tags.length !== cs.length || tags.some((c) => cs.indexOf(c) < 0)) E('legacy-item-tags', where, 'concepts', it.id, `the concepts of ${it.id} must equal the tags of ${alias} (${tags.join(', ') || 'none'}).`);
+          }
+          if (!Array.isArray(it.prompt) || !it.prompt.length || !it.prompt.every((t) => typeof t === 'string')) E('missing-field', where, 'prompt', it.id, 'a legacy item prompt is an array of strings.');
+          const opts = asArr(it.options);
+          if (opts.length < 2) E('missing-field', where, 'options', it.id, 'a choice item has at least two options.');
+          if (opts.filter((o) => isObj(o) && o.correct === true).length !== 1) E('choice-correct', where, 'options', it.id, 'a choice item has exactly one correct option.');
+          const oids = opts.map((o) => (isObj(o) ? o.id : null));
+          if (!oids.every(isStr) || new Set(oids).size !== oids.length) E('duplicate-id', where, 'options', it.id, 'option ids are unique strings.');
+          if (!opts.every((o) => isObj(o) && typeof o.text === 'string')) E('missing-field', where, 'options', it.id, 'every option has a text.');
+          return;
+        }
         if (!RE.item.test(it.id)) E('invalid-id', where, 'id', it.id, 'an item id is the unit id + .q + number.');
         if (!owner) E('unknown-ref', where, 'id', unitOfItem(it.id), `the item's unit ${unitOfItem(it.id)} is not registered.`);
         const at = owner ? [owner.id] : [];
@@ -1180,6 +1331,23 @@
         if (!term(s.term)) E('unknown-term', where, 'term', s.term, `unknown glossary term ${s.term}.`);
       });
 
+      /*
+       * Reserved concept ids (milestone 2.6). Each names the curriculum unit that will first teach it. Once a content
+       * batch adds the concept record, the id must be introduced in that unit (the record then resolves every legacy
+       * tag and every stored attempt under the same id, with no migration). Ordinary content never gains anything
+       * from a reservation: only legacy references accept a pending id.
+       */
+      reserved.forEach((r) => {
+        const where = `reserved concept ${r.id}`;
+        Object.keys(r).forEach((k) => { if (FIELDS.reservedConcept.indexOf(k) < 0) W('unknown-field', where, k, r.id, `unknown field "${k}" (ignored; check its spelling).`); });
+        if (!RE.concept.test(r.id)) E('invalid-id', where, 'id', r.id, 'a concept id is kebab-case (§4.1).');
+        const fu = unit(r.firstTaughtIn);
+        if (!fu || fu.legacy) E('unknown-ref', where, 'firstTaughtIn', r.firstTaughtIn, `firstTaughtIn must name a registered curriculum unit, not ${JSON.stringify(r.firstTaughtIn)}.`);
+        if (r.status !== 'pending') E('invalid-value', where, 'status', r.status, "a reserved concept's status is 'pending' (it stays listed after its record exists).");
+        const c = concept(r.id);
+        if (c && c.introducedIn !== r.firstTaughtIn) E('reserved-concept-teacher', where, 'firstTaughtIn', r.id, `concept ${r.id} is reserved for ${r.firstTaughtIn} but its record is introduced in ${c.introducedIn}.`);
+      });
+
       /* The prerequisite graph is acyclic: hard, soft and combined (§4.2). */
       cycles().forEach((c) => E('prerequisite-cycle', `unit ${c.ids[0]}`, 'requires/recommends', c.ids[0], `prerequisite cycle: ${c.text} (the graph over requires and recommends must be acyclic).`));
 
@@ -1191,6 +1359,8 @@
         domains: store.domain.size, units: store.unit.size, unitsByStatus: byStatus, unitsByTier: byTier,
         concepts: store.concept.size, misconceptions: store.misconception.size, experiments: store.experiment.size, items: store.item.size,
         terms: store.term.size, equations: store.equation.size, symbols: store.symbol.size, functionsRun: !!ctx, physicsChecked: !!(options && options.physics),
+        legacyUnits: g.units.filter((u) => u.legacy).length, reservedConcepts: reserved.size,
+        pendingConcepts: Array.from(reserved.keys()).filter((id) => !store.concept.has(id)).length,
       };
       return { errors, warnings, stats };
     }
@@ -1244,6 +1414,8 @@
       if (sealed) return sealReport;
       const r = validate(options);
       packs.forEach(deepFreeze);
+      legacyPacks.forEach(deepFreeze);
+      reserved.forEach(deepFreeze);
       store.domain.forEach(deepFreeze);
       sealed = true;
       sealReport = deepFreeze({ errors: r.errors, warnings: r.warnings, stats: r.stats, sealed: true });
@@ -1255,7 +1427,10 @@
     return Object.freeze({
       SCHEMA_VERSION, ARCHETYPES, LEVELS, TIERS, STATUSES, QUANTITY_KINDS, DOMAIN_IDS: Object.freeze(DOMAIN_IDS.slice()), DOMAIN_FILES,
       create: createRegistry,
-      register, seal, validate,
+      register, registerLegacy, seal, validate,
+      /** The reserved concept ids of the legacy tags (milestone 2.6): copies of { id, firstTaughtIn, status, note }, with registered: whether the concept record exists yet. */
+      reservedConcepts: () => Array.from(reserved.values()).map((r) => Object.assign({}, r, { registered: store.concept.has(r.id) })),
+      reservedConcept: (id) => { const r = reserved.get(id); return r ? Object.assign({}, r, { registered: store.concept.has(r.id) }) : null; },
       isSealed: () => sealed,
       report: () => sealReport,
       domain: get('domain'),

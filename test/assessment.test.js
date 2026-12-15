@@ -541,7 +541,8 @@ testCase('Test-out, extension check and legacy check (§9.4.1)', () => {
   const lr = TA.startSitting(null, { unit: 'L9', kind: 'legacy-check' }, W, null, T0, 1);
   const lp = TA.recordAttempt(lr.progress, { item: 'L9.q1', sittingId: lr.sittingId, ok: false }, W, null, T0 + 1);
   check('a legacy-check sitting keeps the lessons\' immediate feedback: its view shows results while open', TA.sittingView(lp, lr.sittingId).slots[0].ok === false);
-  check('the legacy unit\'s status is not changed by 2.4 (2.8 applies the legacy rule)', TA.unitStatus(x.progress, 'L9', W) === 'not-started');
+  // Changed on purpose in milestone 2.8, which applies the legacy rule of §9.7 (2.4 left the status unchanged).
+  check('a passed legacy-check sitting makes the legacy unit complete (milestone 2.8; §9.7), and still demonstrates nothing', TA.unitStatus(x.progress, 'L9', W) === 'complete' && x.outcome.demonstrated.length === 0);
 });
 
 /* =====================================================================
